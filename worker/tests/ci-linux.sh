@@ -16,6 +16,9 @@ set -u
 if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "$(uname -s)" != Linux ]; then
     echo "ci-linux.sh: refusing to run outside a GitHub-hosted Linux runner: it creates accounts and" >&2
     echo "  edits /etc/fstab and sshd on the machine it runs on." >&2
+    if [ -n "${SUDO_USER:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
+        echo "  under sudo? pass --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT (sudo -E is ignored on some runners)" >&2
+    fi
     exit 2
 fi
 [ "$(id -u)" = 0 ] || { echo "ci-linux.sh: run under sudo" >&2; exit 2; }

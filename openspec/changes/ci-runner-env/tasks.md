@@ -9,9 +9,9 @@ before he merges it (carducci#1938); both worker-boundary jobs pass on the PR af
 
 ## 1. The guard's message
 
-- [ ] 1.1 `worker/tests/ci-linux.sh` and `ci-macos.sh`: the extra refusal line of D2 when `SUDO_USER` is set and `GITHUB_ACTIONS` isn't, exit status unchanged; a hermetic test in tests/test_worker.py that runs each script with the variables unset and checks exit 2, the message, and that nothing was touched (The runner guard stays strict and says why it refused)
+- [x] 1.1 `worker/tests/ci-linux.sh` and `ci-macos.sh`: the extra refusal line of D2 when `SUDO_USER` is set and `GITHUB_ACTIONS` isn't, exit status unchanged; a hermetic test in tests/test_worker.py that runs each script with the variables unset and checks exit 2, the message, and that nothing was touched (The runner guard stays strict and says why it refused)
 
 ## 2. Verify
 
-- [ ] 2.1 `scripts/gates.sh` passes (The runner guard stays strict and says why it refused)
-- [ ] 2.2 `openspec validate ci-runner-env --strict` passes (The runner guard stays strict and says why it refused)
+- [x] 2.1 `scripts/gates.sh` passes (The runner guard stays strict and says why it refused)
+- [x] 2.2 `openspec validate ci-runner-env --strict` passes (The runner guard stays strict and says why it refused)
