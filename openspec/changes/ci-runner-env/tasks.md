@@ -3,16 +3,15 @@
 Paths are in ikigai-gonk-starter. `scripts/gates.sh` is CI's gate; the worker-boundary jobs are
 CI jobs of their own, on throwaway runners only.
 
-## 1. The jobs
+Don't edit `.github/workflows/`: a worker's token can't push workflow files (worker/README.md: a
+worker must not edit CI). The `ci.yml` half of design.md D1 is Michael's, on this PR's branch
+before he merges it (carducci#1938); both worker-boundary jobs pass on the PR after his commit.
 
-- [ ] 1.1 `.github/workflows/ci.yml`: both worker-boundary jobs run `sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT ./worker/tests/ci-<os>.sh`, per design.md D1 (The worker-boundary jobs know they are on a GitHub runner under sudo)
+## 1. The guard's message
 
-## 2. The guard's message
+- [ ] 1.1 `worker/tests/ci-linux.sh` and `ci-macos.sh`: the extra refusal line of D2 when `SUDO_USER` is set and `GITHUB_ACTIONS` isn't, exit status unchanged; a hermetic test in tests/test_worker.py that runs each script with the variables unset and checks exit 2, the message, and that nothing was touched (The runner guard stays strict and says why it refused)
 
-- [ ] 2.1 `worker/tests/ci-linux.sh` and `ci-macos.sh`: the extra refusal line of D2 when `SUDO_USER` is set and `GITHUB_ACTIONS` isn't, exit status unchanged; a hermetic test in tests/test_worker.py that runs each script with the variables unset and checks exit 2, the message, and that nothing was touched (The runner guard stays strict and says why it refused)
+## 2. Verify
 
-## 3. Verify
-
-- [ ] 3.1 `scripts/gates.sh` passes (The runner guard stays strict and says why it refused)
-- [ ] 3.2 Both worker-boundary jobs pass on the PR (The worker-boundary jobs know they are on a GitHub runner under sudo)
-- [ ] 3.3 `openspec validate ci-runner-env --strict` passes (The worker-boundary jobs know they are on a GitHub runner under sudo)
+- [ ] 2.1 `scripts/gates.sh` passes (The runner guard stays strict and says why it refused)
+- [ ] 2.2 `openspec validate ci-runner-env --strict` passes (The runner guard stays strict and says why it refused)

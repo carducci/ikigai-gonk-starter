@@ -9,6 +9,10 @@ read before acting (`GITHUB_ACTIONS`, `RUNNER_ENVIRONMENT`); `SUDO_USER`, which
 check, or trusting `uname` alone) is out: the scripts create accounts and edit `/etc/fstab` and
 sshd, and the guard is what keeps them off a real machine.
 
+Who applies it: the `ci.yml` line is Michael's, at the merge (carducci#1938). A worker's token
+can't push workflow files, and giving the builder that permission would let a worker weaken the
+gates that check it.
+
 ## D2. A refusal that says why
 
 The refusal adds one line when `SUDO_USER` is set but `GITHUB_ACTIONS` isn't: `under sudo? pass
