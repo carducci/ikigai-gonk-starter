@@ -20,6 +20,12 @@ no CI run since 2026-11-09, so it would fail the same way. Found on spec PR 93 (
   sudo with the variables missing, its message also says to pass them with `--preserve-env`, so the
   next person reading a red job sees why.
 
+## At the merge
+
+Michael adds the `ci.yml` line to this story's PR before he merges it (carducci#1938): a
+worker's token has no Workflows permission, on purpose, so the builder applies the guard's
+message and its test, and the worker-boundary jobs go green on Michael's commit.
+
 ## Resource map
 
 Not needed: a CI invocation and an error message; no resource is read or added.

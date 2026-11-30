@@ -33,3 +33,20 @@ The scripts read only two variables before acting, `GITHUB_ACTIONS` and `RUNNER_
 (`SUDO_USER`, which `worker-setup.sh` uses for the admin, is set by sudo itself). So the fix names
 those two with `--preserve-env` in both jobs, keeps the guard exactly as strict, and makes its
 refusal say what to pass, so the next red job explains itself.
+
+**Pax** (2026-11-30 04:50Z), writing the builder loop that would apply this story:
+
+Its task 1.1 edits `.github/workflows/ci.yml`. A builder's GitHub token has no Workflows
+permission, on purpose (the worker README: a worker must not edit CI), so the builder can apply
+2.1 and the checks but can't push 1.1, and 3.2 (both worker-boundary jobs pass) can't pass without
+it. Three ways:
+1. Make 1.1 your step: the builder applies the rest and opens the PR; you add the one-line
+   `ci.yml` commit to its branch before you merge, and 3.2 is checked on your commit. A small spec
+   amendment and a human-task item.
+2. Give the builder token Workflows permission. One story applied whole, but a worker that can edit
+   CI can weaken the gates that check it.
+3. You make the whole change yourself, about 10 lines, outside openspec apply.
+
+**Michael** (2026-11-30):
+
+Option 1, open the spec PR
