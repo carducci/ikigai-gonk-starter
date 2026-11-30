@@ -99,8 +99,7 @@ class SpecsAndVectors(unittest.TestCase):
                     self.assertIsNotNone(
                         task.requirement,
                         f"{change.id} {task.number} cites {task.cites!r}, which the change's "
-                        "delta neither adds nor modifies: a typo files the item about the "
-                        "task alone",
+                        "delta neither adds nor modifies: a typo cites no requirement",
                     )
 
 

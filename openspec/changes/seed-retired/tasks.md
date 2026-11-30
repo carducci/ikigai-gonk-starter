@@ -6,7 +6,7 @@ is CI's gate.
 ## 1. The refusal
 
 - [x] 1.1 `tools/gonk.py`: `seed` refuses with design.md D1's message and files nothing, with or without `--dry-run`; TDD in tests/test_seed_retired.py with a gonk that fails the test if asked (Seed files no task as a ledger item)
-- [ ] 1.2 Remove the helpers only `seed` used and `tests/test_seed.py`, `tests/test_seed_model_hint.py`, per D2 (Seed files no task as a ledger item)
+- [x] 1.2 Remove the helpers only `seed` used and `tests/test_seed.py`, `tests/test_seed_model_hint.py`, per D2 (Seed files no task as a ledger item)
 
 ## 2. What a generated repo says
 

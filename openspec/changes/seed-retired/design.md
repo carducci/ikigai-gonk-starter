@@ -19,5 +19,8 @@ harness fragment with the behaviour it described.
 
 The helpers only `seed` used, and their tests (`tests/test_seed.py`, `tests/test_seed_model_hint.py`),
 go. The task-model hint (`[haiku]`, `[sonnet]`) stays a convention of `tasks.md` for whoever applies
-the change; nothing files it any more. Tests that run `seed` as a step (`tests/test_new.py`,
+the change; nothing files it any more, so its parser and `repo_name` go. What stays is what
+something else reads: `open_changes`, the task citations and `slug`/`requirement_iri` (`init`'s
+note, and the sample's `tests/test_specs_and_vectors.py`), and `APPENDED` (the hub profile's
+`arc`). The tests of those move from `tests/test_seed.py` to `tests/test_saved_scripts.py`. Tests that run `seed` as a step (`tests/test_new.py`,
 `tests/test_integration.py`) file the sample change with `file` instead.
