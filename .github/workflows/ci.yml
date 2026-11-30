@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: setup, check green, re-create each leak, check red, repair
-        run: sudo -E ./worker/tests/ci-linux.sh
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT ./worker/tests/ci-linux.sh
 
   worker-macos:
     name: worker boundary (macos)
@@ -50,4 +50,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: setup, check green, re-create the leak, check red, repair
-        run: sudo -E ./worker/tests/ci-macos.sh
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT ./worker/tests/ci-macos.sh
