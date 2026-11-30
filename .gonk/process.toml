@@ -16,5 +16,5 @@ summary = "a dispatcher and unattended worker machines: workers claim and report
 roles = ["dispatcher: marks items for workers, checks each hand-back, merges and closes, or rejects", "worker: an unattended machine running tools/worker.py; claims, works, reports"]
 
 [profile.spec]
-summary = "spec first: every change in behavior starts as an openspec change, seed files its tasks, next orders them"
+summary = "spec first: every change in behavior starts as an openspec change, each change is one story, filed once, its tasks the checklist of whoever applies it"
 roles = []

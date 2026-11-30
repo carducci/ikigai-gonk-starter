@@ -1,5 +1,5 @@
 # How much of each change in flight is still open: open and closed items per change.
-# `seed` labels every item `change:<id>` for the OpenSpec change its task belongs to.
+# A change is one story, labeled `change:<id>` for the OpenSpec change it applies.
 PREFIX ledger: <https://ikigai-rs.dev/ns/ledger#>
 SELECT ?change (SUM(?isOpen) AS ?open) (COUNT(?item) AS ?items) WHERE {
   GRAPH <urn:iki:ledger:graph:LEDGER> {

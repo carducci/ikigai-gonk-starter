@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""This repository's way to reach gonk: init, seed, file, next, claim, release, report, reject,
-close, harness.
+"""This repository's way to reach gonk: init, file, next, claim, release, report, reject, close,
+harness. (`seed`, retired, only refuses: a change is one story, filed once with `file`.)
 
 Standard library only (Python 3.11 or later, for tomllib). Every request goes through the
 `ikigai` command line with an ALIAS mount, `--mount urn:gk:=<target>`, so a socket on this
@@ -37,7 +37,6 @@ import shutil
 import subprocess
 import sys
 import tomllib
-import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -538,23 +537,15 @@ def artifact_problems(repo: Path, layout: dict) -> list[str]:
 
 # --------------------------------------------------------------------------- openspec
 
+# A change in flight is one story on the ledger, and its tasks are the checklist of whoever
+# applies it, never items of their own.
+#
 # The IRIs below are the ones the gonk Book's OpenSpec mapping mints
-# (`urn:markdown:mapping:openspec`), so an item seeded here and a node in the lifted spec
-# graph are one name:
-#   urn:openspec:change:<id>:task:<number>
+# (`urn:markdown:mapping:openspec`), so a requirement a task cites here and a node in the
+# lifted spec graph are one name:
 #   urn:openspec:spec:<capability>:requirement:<slug>
 TASK_LINE = re.compile(r"^\s*[-*] \[( |x|X)\] (\d+(?:\.\d+)*) +(.+?)\s*$")
 CITES = re.compile(r"^(.*?) *\(([^()]+)\)$")
-# `[sonnet]` or `[haiku repo:other]` after a task's number: the model that does it, and the
-# repository when it is not this one (dax-routes, design D6).
-# A bracket followed at once by `(` is a Markdown link, not a hint, unless its text is a model.
-HINT = re.compile(r"^\[([^\]]*)\](\()?\s*(.*)$")
-# A `(human: ...)` or `[human: ...]` note anywhere in a task, with an ASCII or fullwidth colon.
-HUMAN_NOTE = re.compile(r"[(\[（［]\s*human\s*[:：]", re.IGNORECASE)
-HINT_MODELS = ("haiku", "sonnet", "opus")
-HINT_REPO = re.compile(r"^repo:(.*)$")
-# A repository's name.
-REPO_SHAPE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z")
 DELTA_SECTION = re.compile(r"^## (ADDED|MODIFIED|REMOVED|RENAMED) Requirements\s*$")
 REQUIREMENT = re.compile(r"^### Requirement: (.+?)\s*$")
 
@@ -570,79 +561,17 @@ def requirement_iri(capability: str, name: str) -> str:
 
 @dataclass
 class Task:
-    change: str
     number: str
     title: str
     done: bool
     cites: str | None  # the requirement named in the task's trailing parentheses
     requirement: str | None  # its IRI, when the change's delta adds or modifies that name
-    model: str | None = None  # `sonnet`, from a `[sonnet]` hint
-    repo: str | None = None  # `other`, from `[sonnet repo:other]`; None is this repository
-    hint_error: str | None = None  # why the line's hint is refused; `seed` raises it if open
-
-    @property
-    def iri(self) -> str:
-        return f"urn:openspec:change:{self.change}:task:{self.number}"
 
 
 @dataclass
 class Change:
     id: str
-    title: str
-    artifacts: list[str]
     tasks: list[Task]
-
-
-def parse_hint(text: str, where: str) -> tuple[str | None, str | None, str]:
-    """(model, repo, the text without the hint) for a task's text; `where` names its line."""
-    m = HINT.match(text)
-    if not m:
-        return None, None, text
-    words = m.group(1).split()
-    if m.group(2):
-        # `[opus](R)` is a typo for a hint, not a link; any other `[text](` is a link.
-        if words and words[0] in HINT_MODELS and all(w.startswith("repo:") for w in words[1:]):
-            raise ConfigError(f"{where}: the hint `[{m.group(1)}]` is followed at once by `(`")
-        return None, None, text
-    rest = m.group(3).strip()
-    if not rest:
-        raise ConfigError(f"{where}: the task has no text after its `[...]` hint")
-    if not words or words[0] not in HINT_MODELS:
-        raise ConfigError(
-            f"{where}: {(words[0] if words else '')!r} is not a model "
-            f"({', '.join(HINT_MODELS)}) in the task's `[...]` hint"
-        )
-    repo = None
-    for word in words[1:]:
-        r = HINT_REPO.match(word)
-        if r is None or repo is not None or not REPO_SHAPE.match(r.group(1)):
-            raise ConfigError(f"{where}: {word!r} is not `repo:<name>` in the task's `[...]` hint")
-        repo = r.group(1)
-    return words[0], repo, rest
-
-
-def repo_name(repo: Path) -> str:
-    """This repository's name: the last path segment of its `origin` URL (read through
-    `insteadOf`; any host or a local path; without `.git` or a trailing `/`), else its folder's.
-    Each must have the shape of a `repo:` name; ConfigError when neither does."""
-    try:
-        done = subprocess.run(
-            ["git", "remote", "get-url", "origin"],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-        )
-        url = done.stdout.strip() if done.returncode == 0 else ""
-    except OSError:  # no git on PATH: no origin
-        url = ""
-    named = re.split(r"[/:\\]", url.rstrip("/").removesuffix(".git").rstrip("/"))[-1]
-    for name in (named, repo.name):
-        if REPO_SHAPE.match(name):
-            return name
-    raise ConfigError(
-        f"the origin's name and the folder {repo.name!r} are not a repository name "
-        "(letters, digits, `.`, `_`, `-`); give the task `repo:<name>`"
-    )
 
 
 def openspec_root(repo: Path, layout: dict) -> Path | None:
@@ -657,7 +586,6 @@ def open_changes(repo: Path, layout: dict) -> list[Change]:
     root = openspec_root(repo, layout)
     if root is None or not (root / "changes").is_dir():
         return []
-    marker = layout.get("artifacts", {}).get("marker", "Artifacts:")
     changes = []
     for folder in sorted(p for p in (root / "changes").iterdir() if p.is_dir()):
         if folder.name == "archive":
@@ -665,17 +593,8 @@ def open_changes(repo: Path, layout: dict) -> list[Change]:
         if not ARTIFACT_SHAPE.match(folder.name):
             raise ConfigError(
                 f"{folder.relative_to(repo)}: a change id is lowercase letters, digits, `-` and "
-                "`_` (it becomes a ledger label and an IRI segment)"
+                "`_` (it becomes its story's key and its `change:` label)"
             )
-        title, artifacts = folder.name, []
-        proposal = folder / "proposal.md"
-        if proposal.is_file():
-            for line in proposal.read_text(encoding="utf-8").splitlines():
-                if line.startswith("# ") and title == folder.name:
-                    title = line[2:].strip()
-                text = line.strip().lstrip("-* ").strip()
-                if text.startswith(marker):
-                    artifacts += re.findall(r"`([^`]+)`", text[len(marker) :])
         # The requirements this change's delta adds or modifies, by name: what a task's
         # parenthesis may cite. A typo cites nothing, rather than the wrong requirement.
         named: dict[str, str] = {}
@@ -692,44 +611,24 @@ def open_changes(repo: Path, layout: dict) -> list[Change]:
         tasks = []
         tasks_md = folder / "tasks.md"
         if tasks_md.is_file():
-            for lineno, line in enumerate(tasks_md.read_text(encoding="utf-8").splitlines(), 1):
+            for line in tasks_md.read_text(encoding="utf-8").splitlines():
                 m = TASK_LINE.match(line)
                 if not m:
                     continue
-                where = f"{tasks_md.relative_to(repo)}:{lineno}"
-                # A bad hint is kept on the task, and `seed` refuses it only for an open task of
-                # a change it seeds; `init` and a done task never do.
-                error = None
-                try:
-                    model, task_repo, text = parse_hint(m.group(3), where)
-                except ConfigError as e:
-                    model = task_repo = None
-                    text, error = m.group(3), str(e)
-                cites = None
+                text, cites = m.group(3), None
                 c = CITES.match(text)
                 if c:
                     text, cites = c.group(1), c.group(2)
-                text = text.strip()
-                # A refused hint leaves its bracket in the text, so never empty. U+200B and its
-                # kind (category Cf) are invisible, so a title of them is none.
-                if not any(not ch.isspace() and unicodedata.category(ch) != "Cf" for ch in text):
-                    error = f"{where}: the task has no title once its hint and citation are removed"
-                if model and HUMAN_NOTE.search(m.group(3)):
-                    error = f"{where}: a `(human: ...)` task carries no `[...]` hint"
                 tasks.append(
                     Task(
-                        change=folder.name,
                         number=m.group(2),
-                        title=text,
+                        title=text.strip(),
                         done=m.group(1) != " ",
                         cites=cites,
                         requirement=named.get(cites) if cites else None,
-                        model=model,
-                        repo=task_repo,
-                        hint_error=error,
                     )
                 )
-        changes.append(Change(folder.name, title, artifacts, tasks))
+        changes.append(Change(folder.name, tasks))
     return changes
 
 
@@ -738,165 +637,21 @@ def open_changes(repo: Path, layout: dict) -> list[Change]:
 APPENDED = re.compile(r"^(\S+#\d+) (\S+)(?: (existing) (\S+))?\s*$", re.MULTILINE)
 
 
-def seed_request(change: Change, task: Task, repo: str = "") -> tuple[str, str, str]:
-    """(the append's arguments, its content, a one-line description) for one open task.
-    `repo` is this repository's name, the default of a hinted task's `repo:` label."""
-    labels = [f"change:{change.id}", *(f"artifact:{a}" for a in change.artifacts)]
-    if task.model:
-        labels += [f"agent:claude-{task.model}", f"repo:{task.repo or repo}"]
-    labels = ",".join(labels)
-    about = " ".join([task.iri, *([task.requirement] if task.requirement else [])])
-    words = [f"labels={labels}", f"key={task.iri}", f'about="{about}"']
-    body = [
-        f"Task {task.number} of the change `{change.id}` ({change.title}), "
-        f"openspec/changes/{change.id}/tasks.md.",
-    ]
-    if task.requirement:
-        body.append(f"It implements the requirement {task.cites!r} ({task.requirement}).")
-    elif task.cites:
-        body.append(
-            f"It cites {task.cites!r}, which the change's delta neither adds nor modifies, so "
-            "it is about the task alone."
-        )
-    if change.artifacts:
-        body.append("Artifacts: " + ", ".join(f"`{a}`" for a in change.artifacts))
-    content = f"{change.id} {task.number}: {task.title}\n\n" + "\n".join(body)
-    return " ".join(words), content, f"{change.id} {task.number}: {task.title}"
-
-
-@dataclass
-class Seeded:
-    """One open task's item, as `append` answered for it."""
-
-    task: Task
-    display: str  # `library#3`
-    iri: str
-    new: bool  # filed by this run, rather than already carrying the task's key
-
-    @property
-    def number(self) -> int:
-        return int(self.display.rsplit("#", 1)[1])
-
-
-def blocks(item: dict, iri: str) -> bool:
-    """Does this item (its JSON face) already carry a `blocks` link to `iri`?"""
-    return any(
-        link.get("type") == "blocks" and (link.get("target") or {}).get("iri") == iri
-        for link in item.get("links") or []
-    )
-
-
-def order_pairs(change: Change, seeded: dict[str, Seeded]) -> list[tuple[Task, Task]]:
-    """Each open task of a change and the open task after it, in the order of tasks.md.
-
-    A checked-off task is skipped, so the tasks either side of it are linked to each other:
-    the order still holds across it. A task with no item (its append failed) breaks the chain
-    there, and the next seed, which files it, links it in."""
-    open_tasks = [t for t in change.tasks if not t.done]
-    return [
-        (a, b)
-        for a, b in zip(open_tasks, open_tasks[1:], strict=False)
-        if a.iri in seeded and b.iri in seeded
-    ]
+# A change is one story: one item, keyed by the change, that one builder applies whole with
+# `openspec apply`; its tasks are that builder's checklist in tasks.md (seed-retired, D1).
+SEED_RETIRED = (
+    "seed: a change is one story, never one item per task. File it once: python3 tools/gonk.py "
+    "file --key story:<ledger>:<change> --labels story,change:<change>,artifact:<name> "
+    '"<change>: <outcome>"; '
+    "its tasks stay in tasks.md for the builder's openspec apply."
+)
 
 
 def cmd_seed(args, cfg: Config, make_ikigai) -> int:
-    """File one ledger item per open task of every change in flight, keyed by the task's IRI,
-    then link each task's item to the next one's with `blocks`.
-
-    The order of an OpenSpec tasks.md IS a dependency (1.2 is written assuming 1.1 is done),
-    and without it the ledger's `next` ranks unprioritized items newest first, so freshly
-    seeded tasks would come out last-first. With the links, only the first open task of each
-    change is ready; closing it makes the next one ready.
-
-    Idempotent through the ledger itself: an append whose key an item already carries files
-    nothing and answers `existing`, in the same store update that would have filed it, so two
-    seeds at once cannot both file a task. A link is added only when it is missing (a link
-    from an item filed by this run always is), so a rerun changes nothing. Reordering a
-    tasks.md after seeding leaves the old links in place; `next` names any cycle that makes,
-    with the `delete` that removes a link."""
-    changes = open_changes(cfg.repo, cfg.layout)
-    todo = [(c, t) for c in changes for t in c.tasks if not t.done]
-    for _, t in todo:
-        if t.hint_error:
-            raise ConfigError(t.hint_error)
-    here = repo_name(cfg.repo) if any(t.model and not t.repo for _, t in todo) else ""
-    checked = sum(1 for c in changes for t in c.tasks if t.done)
-    if not args.dry_run:
-        need(cfg, "ledger", "target")
-    if not todo:
-        print(f"seed: no open tasks in {len(changes)} change(s) in flight; nothing to file")
-        return 0
-    if args.dry_run:
-        for change, task in todo:
-            request, _, what = seed_request(change, task, here)
-            labels = request.split(" ")[0]
-            print(f"would file  {what}\n            {labels}\n            key={task.iri}")
-        planned = {t.iri: None for _, t in todo}
-        pairs = [p for c in changes for p in order_pairs(c, planned)]
-        for a, b in pairs:
-            print(f"would link  {a.change} {a.number} blocks {b.number}")
-        print(
-            f"\nseed --dry-run: {len(todo)} open task(s) would be filed, in "
-            f"{len(pairs)} order link(s); {checked} checked off"
-        )
-        return 0
-    ikigai = make_ikigai(cfg.target)
-    filed = existing = failed = 0
-    seeded: dict[str, Seeded] = {}
-    for change, task in todo:
-        words, content, what = seed_request(change, task, here)
-        answer = ikigai.run(f"sink {cfg.resource('append')} {words}", stdin=content)
-        m = APPENDED.search(answer.out) if answer.ok else None
-        if m is None:
-            failed += 1
-            print(f"failed      {what}: {answer.text() or f'exit {answer.code}'}", file=sys.stderr)
-            continue
-        seeded[task.iri] = Seeded(task, m.group(1), m.group(2), new=not m.group(3))
-        if m.group(3):
-            existing += 1
-            print(f"existing    {m.group(1)} {what} ({m.group(4)})")
-        else:
-            filed += 1
-            print(f"filed       {m.group(1)} {what}")
-    linked = 0
-    for change in changes:
-        for a, b in order_pairs(change, seeded):
-            first, then = seeded[a.iri], seeded[b.iri]
-            what = (
-                f"{first.display} blocks {then.display} ({a.change} {a.number} before {b.number})"
-            )
-            if not (first.new or then.new):
-                # Both were there before this run: the link is too, unless an earlier seed
-                # stopped between filing and linking. Ask rather than write, so a rerun
-                # leaves every item's modified time alone.
-                item, err = item_json(cfg, ikigai, first.number)
-                if item is None:
-                    failed += 1
-                    print(
-                        f"failed      {what}: could not read {first.display}: {err}",
-                        file=sys.stderr,
-                    )
-                    continue
-                if blocks(item, then.iri):
-                    continue
-            # The object goes in by pipe, where `link` takes it (`content`); an IRI rather than
-            # `library#3`, since `#` starts a comment in the engine grammar.
-            command = f"sink {cfg.resource('link')} item={first.iri} type=blocks"
-            answer = ikigai.run(command, stdin=then.iri)
-            if answer.ok:
-                linked += 1
-                print(f"ordered     {what}")
-            else:
-                failed += 1
-                print(
-                    f"failed      {what}: {answer.text() or f'exit {answer.code}'}", file=sys.stderr
-                )
-    print(
-        f"\nseed: {filed} filed, {existing} already filed, {checked} checked off (not filed), "
-        f"{linked} order link(s) added" + (f", {failed} FAILED" if failed else "")
-    )
-    return 1 if failed else 0
+    """Retired: refuses, with or without `--dry-run`, files nothing and asks gonk nothing. It
+    stays a subcommand so whoever is used to it reads what to do instead of an invalid choice.
+    Not a sensor: every profile's repo carries this command, and only `spec` states the rule."""
+    raise ConfigError(SEED_RETIRED)
 
 
 # --------------------------------------------------------------------------- saved scripts
@@ -1224,14 +979,17 @@ def cmd_init(args, cfg: Config, make_ikigai) -> int:
             "`python3 tools/gonk.py harness` through gonk's store, not published: gonk runs a "
             "script under a ceiling of ledger reads, and they read the harness graph",
         )
-    tasks = [t for c in open_changes(repo, cfg.layout) for t in c.tasks if not t.done]
-    if tasks:
-        changes = len({t.change for t in tasks})
+    changes = open_changes(repo, cfg.layout)
+    if changes:
+        tasks = sum(1 for c in changes for t in c.tasks if not t.done)
         row(
             "note",
             "openspec",
-            f"{len(tasks)} open task(s) in {changes} change(s) in flight: "
-            "`python3 tools/gonk.py seed` files them as ledger items (again is a no-op)",
+            f"{len(changes)} change(s) in flight ({', '.join(c.id for c in changes)}), "
+            f"{tasks} open task(s): each change is one story, filed once with `python3 "
+            f"tools/gonk.py file --key story:{cfg.ledger or '<ledger>'}:<change> --labels "
+            'story,change:<change>,artifact:<name> "<change>: <outcome>"`, one artifact label '
+            "for each artifact its proposal names",
         )
 
     process = read_process(repo)
@@ -2081,11 +1839,9 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(run=cmd_file)
 
     s = sub.add_parser(
-        "seed", help="file each open task of the changes in flight as a ledger item (idempotent)"
+        "seed", help="retired: a change is one story, filed once with `file --key story:...`"
     )
-    s.add_argument(
-        "--dry-run", action="store_true", help="list what would be filed; ask gonk nothing"
-    )
+    s.add_argument("--dry-run", action="store_true", help="refuses the same way")
     s.set_defaults(run=cmd_seed)
 
     s = sub.add_parser("next", help="the ready set, ranked")

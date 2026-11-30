@@ -13,10 +13,6 @@ init *flags:
 file title *flags:
     python3 tools/gonk.py file "{{title}}" {{flags}}
 
-# File each open task of the changes in flight as a ledger item; a rerun files nothing new.
-seed *flags:
-    python3 tools/gonk.py seed {{flags}}
-
 # The ready set, ranked, with the reasons.
 next:
     python3 tools/gonk.py next

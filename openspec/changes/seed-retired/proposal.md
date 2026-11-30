@@ -16,7 +16,9 @@ from now on are born on the story workflow. Michael, 2026-11-30: "Router guard +
 - `python3 tools/gonk.py seed` files nothing and exits non-zero, saying a change is one story and
   naming the command that files it (below). `--dry-run` refuses the same way.
 - A change is filed as one item with the existing `file` command, keyed `story:<ledger>:<change>`
-  and labelled `story` and `change:<id>`, so filing it twice files nothing.
+  and labelled `story`, `change:<id>` and `artifact:<name>` for each artifact its proposal names
+  (as `seed` labelled its items, so the sample's artifact queries still find the story), so filing
+  it twice files nothing.
 - The `spec` profile (`profiles/spec/profile.toml`, `profiles/sections/spec-first.md`), the kit's
   `.gonk/process.toml`, `tools/new.py`'s next steps and the README files (the kit's and each
   template's) say the same, and stop telling anyone to seed.

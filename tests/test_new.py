@@ -137,9 +137,10 @@ class Generate(unittest.TestCase):
 
     def test_the_justfile_keeps_the_gonk_recipes_and_swaps_the_starters_own(self):
         names = [n for n, _ in new.recipe_blocks((self.repo / "justfile").read_text()) if n]
-        for recipe in ["init", "seed", "next", "claim", "report", "close", "gates", "serve"]:
+        for recipe in ["init", "file", "next", "claim", "report", "close", "gates", "serve"]:
             self.assertIn(recipe, names)
         self.assertNotIn("new", names)
+        self.assertNotIn("seed", names)
         self.assertEqual(names.count("gates"), 1)
         self.assertIn("python3 scripts/test.py", (self.repo / "justfile").read_text())
 
@@ -241,7 +242,7 @@ class GenerateRust(unittest.TestCase):
     def test_the_rust_recipes_swap_the_starters_own(self):
         text = (self.repo / "justfile").read_text()
         names = [n for n, _ in new.recipe_blocks(text) if n]
-        for recipe in ["init", "seed", "next", "claim", "report", "close", "gates"]:
+        for recipe in ["init", "file", "next", "claim", "report", "close", "gates"]:
             self.assertIn(recipe, names)
         self.assertNotIn("new", names)
         self.assertEqual(names.count("gates"), 1)
@@ -380,7 +381,7 @@ class GenerateDeno(unittest.TestCase):
     def test_the_deno_recipes_swap_the_starters_own(self):
         text = (self.repo / "justfile").read_text()
         names = [n for n, _ in new.recipe_blocks(text) if n]
-        for recipe in ["init", "seed", "next", "claim", "report", "close", "gates"]:
+        for recipe in ["init", "file", "next", "claim", "report", "close", "gates"]:
             self.assertIn(recipe, names)
         self.assertNotIn("new", names)
         self.assertEqual(names.count("gates"), 1)
@@ -437,6 +438,68 @@ class Accessibility(unittest.TestCase):
         own = (ROOT / "ACCESSIBILITY.md").read_text(encoding="utf-8")
         self.assertIn("Evaluation in progress. No conformance claim.", own)
         self.assertNotEqual(own, (ROOT / "templates" / "library" / "ACCESSIBILITY.md").read_text())
+
+
+# The command that files a change as one story (openspec change seed-retired, design D1).
+STORY = "file --key story:<ledger>:<change> --labels story,change:<change>"
+SEED = re.compile(r"\bseed", re.IGNORECASE)
+
+
+class OneStoryPerChange(unittest.TestCase):
+    """A repo generated with the `spec` profile files each change as one story, and nothing in
+    it tells anyone to seed (seed-retired). `tools/gonk.py` alone names `seed`: it refuses."""
+
+    def generate(self, *argv: str) -> tuple[Path, str]:
+        repo = scratch(self)
+        done = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "new.py"), str(repo), *argv],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return repo, done.stdout
+
+    def test_the_next_steps_file_each_sample_change_as_one_story(self):
+        _, out = self.generate("--target", "python")
+        steps = out.split("next, in that directory:", 1)[1]
+        stories = [
+            ("add-holds", "artifact:service,artifact:cli"),
+            ("cap-late-fees", "artifact:service"),
+        ]
+        for change, artifacts in stories:
+            self.assertIn(
+                f"python3 tools/gonk.py file --key story:<ledger>:{change} "
+                f'--labels story,change:{change},{artifacts} "{change}: <outcome>"',
+                steps,
+            )
+        self.assertNotRegex(out, SEED)
+
+    def test_agents_md_and_the_readmes_name_the_story_command(self):
+        for target in new.targets():
+            repo, _ = self.generate("--target", target, "--process", "spec")
+            self.assertIn(STORY, (repo / "AGENTS.md").read_text(encoding="utf-8"), target)
+            self.assertIn(STORY, (repo / "openspec" / "README.md").read_text(), target)
+            readme = (repo / "README.md").read_text(encoding="utf-8")
+            self.assertIn("file --key story:library:add-holds", readme, target)
+
+    def test_no_generated_file_says_seed(self):
+        processes = [None, *(",".join(sorted({p, "spec"})) for p in new.catalog()["profiles"])]
+        for process in processes:
+            repo, _ = self.generate("--target", "python", *(["--process", process] * bool(process)))
+            said = [
+                f"{path.relative_to(repo)}: {line.strip()}"
+                for path in sorted(repo.rglob("*"))
+                if path.is_file() and path.relative_to(repo).as_posix() != "tools/gonk.py"
+                for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                if SEED.search(line)
+            ]
+            self.assertEqual(said, [], process)
+
+    def test_gonk_py_names_seed_only_to_refuse_it(self):
+        text = (ROOT / "tools" / "gonk.py").read_text(encoding="utf-8")
+        self.assertIn(STORY, gonk.SEED_RETIRED)
+        self.assertNotIn("def seed_request", text)
+        self.assertNotIn("def order_pairs", text)
 
 
 if __name__ == "__main__":

@@ -355,8 +355,9 @@ class AgainstARealGonk(unittest.TestCase):
         self.assertEqual(item["author"], principal)
 
     def test_the_library_sample_end_to_end(self):
-        """Generate the sample, point it at a scratch gonk, seed it twice, ask next, claim,
-        ask the saved queries, and run the generated repository's own tests."""
+        """Generate the sample, point it at a scratch gonk, file each change as one story
+        (twice: the second files nothing), ask next, claim, ask the saved queries, and run the
+        generated repository's own tests."""
         g = ScratchGonk(quic=False)
         self.addCleanup(g.stop)
         g.start()
@@ -373,7 +374,8 @@ class AgainstARealGonk(unittest.TestCase):
         args = ["init", "--ledger", "library", "--socket", str(g.socket), "--holder", "me"]
         code, out = tool(repo, *args)
         self.assertEqual(code, 0, out)
-        self.assertIn("8 open task(s) in 2 change(s) in flight", out)
+        self.assertIn("2 change(s) in flight (add-holds, cap-late-fees), 8 open task(s)", out)
+        self.assertIn("file --key story:library:<change>", out)
         # The sample's four saved files (three queries, one plan): published by init when the
         # gonk under test mounts ikigai-script, ready but unpublished when it does not. The four
         # harness questions are never published (gonk's script ceiling reads ledgers only).
@@ -399,44 +401,48 @@ class AgainstARealGonk(unittest.TestCase):
         else:
             self.assertIn("4 saved here are ready but unpublished", out)
 
+        # A change is one story (seed-retired): seed refuses and files nothing, and each change
+        # is filed once with `file`, keyed by the change, so a second filing files nothing.
         code, out = tool(repo, "seed")
+        self.assertEqual(code, 2, out)
+        self.assertIn("file --key story:<ledger>:<change>", out)
+        stories = [
+            ("add-holds", "artifact:service,artifact:cli", "a place in line for a title"),
+            ("cap-late-fees", "artifact:service", "late fees capped at ten dollars"),
+        ]
+        for number, (change, artifacts, outcome) in enumerate(stories, 1):
+            key, labels = f"story:library:{change}", f"story,change:{change},{artifacts}"
+            code, out = tool(repo, "file", f"{change}: {outcome}", "--key", key, "--labels", labels)
+            self.assertEqual(code, 0, out)
+            self.assertRegex(out, rf"^library#{number} ")
+            self.assertNotIn("existing", out)
+        again = ["add-holds: again", "--key", "story:library:add-holds", "--labels", "story"]
+        code, out = tool(repo, "file", *again)
         self.assertEqual(code, 0, out)
-        self.assertIn("seed: 8 filed, 0 already filed", out)
-        self.assertIn("6 order link(s) added", out)  # 5 in add-holds, 1 in cap-late-fees
-        self.assertIn("ordered     library#1 blocks library#2 (add-holds 1.1 before 1.2)", out)
-        code, out = tool(repo, "seed")
-        self.assertEqual(code, 0, out)
-        self.assertIn("seed: 0 filed, 8 already filed", out)
-        self.assertIn("0 order link(s) added", out)
+        self.assertRegex(out, r"^library#1 \S+ existing open")
 
         cfg = gonk.load(repo)
         item, err = gonk.item_json(cfg, gonk.Ikigai(cfg.target), 1)
         self.assertIsNone(err)
-        self.assertEqual(item["key"], "urn:openspec:change:add-holds:task:1.1")
-        self.assertEqual(item["labels"], ["artifact:cli", "artifact:service", "change:add-holds"])
-        self.assertIn(
-            "urn:openspec:spec:holds:requirement:a-member-may-hold-a-title-with-no-copy-on-the-shelf",
-            item["about"],
+        self.assertEqual(item["key"], "story:library:add-holds")
+        self.assertEqual(
+            item["labels"], ["artifact:cli", "artifact:service", "change:add-holds", "story"]
         )
 
-        # next, in task order: the first open task of each change is ready, and each later
-        # task waits on the one before it. Without the links all 8 were ready, newest first,
-        # so cap-late-fees 1.2 ranked above 1.1.
+        # next: one story per change, both ready; the tasks are no items of their own.
         code, out = tool(repo, "next")
         self.assertEqual(code, 0, out)
-        self.assertIn("ready: 2   excluded: 6", out)
+        self.assertIn("ready: 2   excluded: 0", out)
         ranked = re.findall(r"^ ?\d+\. (library#\d+) ", out, re.MULTILINE)
-        self.assertEqual(sorted(ranked), ["library#1", "library#7"], out)
-        for later, earlier in [(2, 1), (3, 2), (4, 3), (5, 4), (6, 5), (8, 7)]:
-            self.assertIn(f"not library#{later}: blocked by library#{earlier}", out)
+        self.assertEqual(sorted(ranked), ["library#1", "library#2"], out)
         self.assertNotIn("[uncacheable]", out)  # the CLI's cache trailer is not gonk's answer
-        code, out = tool(repo, "claim", "7")
+        code, out = tool(repo, "claim", "2")
         self.assertEqual(code, 0, out)
         code, out = tool(repo, "status")
         self.assertEqual(code, 0, out)
         self.assertIn("held by `me`", out)
 
-        # The saved queries, against the ledger seed filed. Published, each runs as a read at
+        # The saved queries, against the stories filed. Published, each runs as a read at
         # its own `:result` and must answer what the by-hand route through the store answers;
         # unpublished, the by-hand route is the only one.
         queries = repo / ".gonk" / "queries"
@@ -449,23 +455,21 @@ class AgainstARealGonk(unittest.TestCase):
             return by_hand
 
         rows = ask("open-items-for-artifact", artifact="cli")
-        self.assertEqual(len(rows), 6, rows)  # add-holds touches the cli; cap-late-fees does not
+        self.assertEqual(len(rows), 1, rows)  # add-holds touches the cli; cap-late-fees does not
         rows = ask("open-items-for-artifact", artifact="service")
-        self.assertEqual(len(rows), 8, rows)
-        self.assertTrue(any(r.endswith('"me"') for r in rows), rows)  # item 7's holder
+        self.assertEqual(len(rows), 2, rows)
+        self.assertTrue(any(r.endswith('"me"') for r in rows), rows)  # item 2's holder
         rows = ask("open-work-by-change")
         self.assertEqual([r.split("\t")[0] for r in rows], ['"add-holds"', '"cap-late-fees"'])
 
-        # Closing a change's first task makes its second ready, and only its second (item 7,
-        # cap-late-fees 1.1, is claimed above, so it is not offered either).
+        # Closing one story leaves the other, claimed above, not offered.
         code, out = tool(repo, "close", "1", "--evidence", "https://example.com/pull/1")
         self.assertEqual(code, 0, out)
         code, out = tool(repo, "next")
         self.assertEqual(code, 0, out)
         ranked = re.findall(r"^ ?\d+\. (library#\d+) ", out, re.MULTILINE)
-        self.assertEqual(ranked, ["library#2"], out)
-        self.assertIn("not library#3: blocked by library#2", out)
-        self.assertIn("not library#7: claimed by me", out)
+        self.assertEqual(ranked, [], out)
+        self.assertRegex(out, r"library#2:? claimed by me")
 
         done = subprocess.run(
             [sys.executable, "scripts/test.py"], cwd=repo, capture_output=True, text=True

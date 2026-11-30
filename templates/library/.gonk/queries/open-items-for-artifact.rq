@@ -1,5 +1,5 @@
 # The open items that touch one artifact, highest priority first, then oldest.
-# `seed` labels every item `artifact:<name>` for each artifact its change names.
+# A story is labeled `artifact:<name>` for each artifact its change names, when it is filed.
 # @param artifact xsd:string -- an artifact's directory name under artifacts/, such as service
 PREFIX ledger: <https://ikigai-rs.dev/ns/ledger#>
 PREFIX dcterms: <http://purl.org/dc/terms/>

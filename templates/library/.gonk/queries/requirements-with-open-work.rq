@@ -1,7 +1,8 @@
 # Which requirements have open work against them, and how much: the spec graph joined with
 # the ledger. Reads the lifted OpenSpec tree (one named graph per document, from the mapping
-# `urn:markdown:mapping:openspec` in .gonk/layout.toml) and the items `seed` filed about each
-# requirement.
+# `urn:markdown:mapping:openspec` in .gonk/layout.toml) and the open items *about* each
+# requirement (`ledger:about`). A story filed with `tools/gonk.py file` is about nothing, so
+# this counts only items another tool filed about a requirement.
 PREFIX ledger: <https://ikigai-rs.dev/ns/ledger#>
 PREFIX os: <http://example.org/openspec#>
 SELECT ?capability ?requirement (COUNT(DISTINCT ?item) AS ?open) WHERE {
