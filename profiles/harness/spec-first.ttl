@@ -5,9 +5,9 @@ guide:change-starts-as-a-folder a harness:Guide ;
     harness:direction harness:feedforward ; harness:execution harness:inferential ;
     harness:stage harness:toolCall ; harness:category harness:behavior .
 
-guide:take-what-next-offers a harness:Guide ;
-    rdfs:label "take what next offers" ;
-    rdfs:comment "Seed files a change's open tasks in order and the first is ready; working from `next` keeps a change's tasks in their written order." ;
+guide:one-story-per-change a harness:Guide ;
+    rdfs:label "a change is one story" ;
+    rdfs:comment "Each change is filed once, as one ledger item keyed `story:<ledger>:<change>`; whoever claims it applies the whole change in one pull request, and its tasks are that holder's checklist in `tasks.md`, worked in their written order, never items of their own." ;
     harness:statedIn "AGENTS.md" ; harness:section "Spec first" ;
     harness:direction harness:feedforward ; harness:execution harness:inferential ;
     harness:stage harness:toolCall ; harness:category harness:behavior .

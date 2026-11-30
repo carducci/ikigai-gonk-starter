@@ -10,7 +10,7 @@ is CI's gate.
 
 ## 2. What a generated repo says
 
-- [ ] 2.1 `profiles/spec/profile.toml`, `profiles/sections/spec-first.md` and `.gonk/process.toml`: a change is one story, filed with the D1 command (A generated repo is told to file a change as one story)
+- [x] 2.1 `profiles/spec/profile.toml`, `profiles/sections/spec-first.md` and `.gonk/process.toml`: a change is one story, filed with the D1 command (A generated repo is told to file a change as one story)
 - [ ] 2.2 `tools/new.py`'s next steps and docstring, `README.md`, `AGENTS.md`, `openspec/README.md` and each `templates/*/README.md`: the same, and no mention of seed (A generated repo is told to file a change as one story)
 - [ ] 2.3 `tests/test_new.py` and `tests/test_integration.py` file the sample change with `file` instead of seeding, and a test that a generated repo's text never says seed (A generated repo is told to file a change as one story)
 
