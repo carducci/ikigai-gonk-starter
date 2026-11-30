@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""This repository's way to reach gonk: init, seed, file, next, claim, release, report, reject,
-close, harness.
+"""This repository's way to reach gonk: init, file, next, claim, release, report, reject, close,
+harness. (`seed`, retired, only refuses: a change is one story, filed once with `file`.)
 
 Standard library only (Python 3.11 or later, for tomllib). Every request goes through the
 `ikigai` command line with an ALIAS mount, `--mount urn:gk:=<target>`, so a socket on this

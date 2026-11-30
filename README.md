@@ -49,7 +49,7 @@ artifacts/<name>/        one directory per deployable thing, any language each
   process.toml           the process this repository works by (its profiles)
   harness/               the process's rules and sensors as a graph, and its vocabulary
   queries/  scripts/     saved SPARQL and workflow scripts (reserved; see below)
-tools/gonk.py            init, seed, file, next, claim, release, report, close, status, harness
+tools/gonk.py            init, file, next, claim, release, report, close, status, harness
 tools/harness.py         the harness: its graph, its firing log, and the check that holds both true
 tools/worker.py          the worker loop: take an item, run an agent on it, hand it back
 tools/worker_repos.py    enroll an owner's repositories in a worker, and check it can push
@@ -77,7 +77,10 @@ just new ../library --target python        # or: python3 tools/new.py ../library
 cd ../library
 python3 scripts/test.py                    # every test, as its CI runs them
 python3 tools/gonk.py init --ledger library --socket ~/.ikigai/gonk.sock --holder me
-python3 tools/gonk.py seed                 # each open task of each change, as a ledger item
+python3 tools/gonk.py file --key story:library:add-holds --labels story,change:add-holds \
+    "add-holds: a place in line for a title that is out"   # each change, as one story
+python3 tools/gonk.py file --key story:library:cap-late-fees --labels story,change:cap-late-fees \
+    "cap-late-fees: late fees capped at ten dollars"
 python3 tools/gonk.py next                 # what is ready, ranked, and why
 python3 tools/gonk.py claim 1
 ```
@@ -92,15 +95,13 @@ Python (standard library only), Rust (one cargo workspace, standard library only
 same vector file. This repository's CI generates every target into a scratch directory and runs
 its tests, so a template that has gone stale fails.
 
-`seed` files one item per unchecked task in `openspec/changes/<id>/tasks.md`, keyed by the
-task's IRI (`urn:openspec:change:<id>:task:<number>`, the name the
-[gonk Book](https://ikigai-rs.github.io/ikigai-tutorial/gonk/spec/ledger.html)'s OpenSpec
-mapping gives it), labeled `change:<id>` and `artifact:<name>`, and *about* the requirement the
-task's parentheses cite. It then links each task's item to the next task's with `blocks`, since
-the order of a tasks list is a dependency: `next` offers the first open task of each change,
-and closing it makes the next one ready. A second `seed` files and links nothing: the ledger
-answers `existing` for a key it already holds, and the links are already there. The sample
-also carries three saved SPARQL queries and a workflow script (below).
+**A change is one story.** Each change in `openspec/changes/<id>/` is filed once, as one item
+keyed `story:<ledger>:<id>` and labeled `story` and `change:<id>`; a second `file` with the
+same key files nothing, since the ledger answers `existing` for a key it already holds.
+Whoever claims the story applies the whole change, in one pull request, and its
+`tasks.md` is that holder's checklist, worked in its written order: the tasks are never
+items of their own. The sample also carries three saved SPARQL queries and a workflow script
+(below).
 
 ## Choosing a process
 
@@ -119,7 +120,7 @@ python3 tools/new.py ../library --process workers,spec --target rust
 | `workers` | a dispatcher plus unattended worker machines (`tools/worker.py`); workers claim and report, and cannot close or merge |
 | `review-every-commit` | a read-only reviewer on every commit: a `post-commit` hook asks gonk to review the touched files, and a person triages the findings into items |
 | `hub` | a coordinating session splits work into single-repository arcs whose briefs are item bodies, links them `parent`/`blocks`, and dispatches each to its own working tree and holder; arcs merge on green and report, and the hub asks a person before merging its own work |
-| `spec` | spec first: every change in behavior starts as an `openspec/changes/` folder, `seed` files its tasks, `next` orders them |
+| `spec` | spec first: every change in behavior starts as an `openspec/changes/` folder, filed as one story; its tasks are the checklist of whoever applies it |
 | `audits` | periodic unled audits instead of per-commit review: an audit item template and `just audit`, which files one |
 
 With no `--process`, a repository gets `solo,workers,spec`, which is what this starter
@@ -161,7 +162,8 @@ the same question the opposite way refuse to combine, with the reason: `audits` 
   agent merges its own pull request on green and reports; the hub closes it, and asks a person
   before merging work of its own. ([Book chapter](https://ikigai-rs.github.io/ikigai-tutorial/gonk/ways/hub-and-spoke.html))
 - **`spec`.** The rules for `openspec/`: a change in behavior is a change folder before it is
-  code, `seed` files its tasks in order, and the spec is kept true as changes finish.
+  code, each change is filed as one story whose tasks are worked in order, and the spec is
+  kept true as changes finish.
   ([Book chapter](https://ikigai-rs.github.io/ikigai-tutorial/gonk/ways/spec-first.html))
 - **`audits`.** `just audit <files>… [--budget N]` files an unled audit from
   `.gonk/templates/audit.md`: the file list, a budget of tool calls, a reproduction for every

@@ -19,7 +19,7 @@ artifacts/cli/           a command-line client of that API
 tests/                   the check that the specs and the vectors name the same scenarios
 .gonk/queries/           saved SPARQL over the ledger and the spec graph
 .gonk/scripts/           a workflow script: next, for one artifact
-tools/gonk.py            init, seed, file, next, claim, release, report, close, status
+tools/gonk.py            init, file, next, claim, release, report, close, status
 tools/worker.py          the worker loop, for a machine that takes items unattended
 worker/                  its configuration template, and its launchd and systemd units
 ```
@@ -56,24 +56,28 @@ nothing more.
 
 ## Work it with gonk
 
-Point this repository at a gonk and a ledger, file the changes in flight as items, and take one:
+Point this repository at a gonk and a ledger, file each change in flight as one story, and take one:
 
 ```sh
 python3 tools/gonk.py init --ledger library --socket ~/.ikigai/gonk.sock --holder me
-python3 tools/gonk.py seed          # one item per open task, keyed by the task; again is a no-op
+python3 tools/gonk.py file --key story:library:cap-late-fees \
+    --labels story,change:cap-late-fees,artifact:service "cap-late-fees: late fees capped at ten dollars"
+python3 tools/gonk.py file --key story:library:add-holds \
+    --labels story,change:add-holds,artifact:service,artifact:cli \
+    "add-holds: a place in line for a title that is out"
 python3 tools/gonk.py next          # what is ready, ranked, and why
 python3 tools/gonk.py claim 1       # a 30-minute lease on item 1
 ```
 
-`seed` files each unchecked task of `openspec/changes/<id>/tasks.md` as an item, labeled
-`change:<id>` and `artifact:<name>` for each artifact the change's proposal names, _about_ the task
-and the requirement its parentheses cite, and links each task to the next with `blocks`: `next`
-offers the first open task of each change, and closing it makes the next one ready. Then the loop in
-`AGENTS.md`: reproduce, write the scenario's vector first (it fails), change the code until it
-passes, open a pull request, check the task's box, and report with the pull request as evidence.
+A change is one story, never one item per task: the key makes a second `file` with it file nothing,
+and the labels name the change and each artifact its proposal names. Whoever claims the story
+applies the whole change in one pull request, with `openspec/changes/<id>/tasks.md` as the
+checklist, in its written order. Then the loop in `AGENTS.md`: reproduce, write the scenario's
+vector first (it fails), change the code until it passes, check each task's box as its work is
+done, open a pull request, and report with the pull request as evidence.
 
 `cap-late-fees` is the small change: one requirement modified, one artifact. `add-holds` adds a
-capability and touches both artifacts, so its items show up under either artifact:
+capability and touches both artifacts, so its story shows up under either artifact:
 
 ```sh
 python3 tools/gonk.py init          # once gonk offers urn:script:, this publishes the queries

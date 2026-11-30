@@ -1,5 +1,5 @@
 # What to do next on one artifact: the ledger's own `next`, ranked by its policy, narrowed to
-# the items `seed` labeled for that artifact. A plan (ikigai-script's `plan` language): one
+# the items labeled for that artifact. A plan (ikigai-script's `plan` language): one
 # step, a read, so it runs at urn:script:{name}:result and its authority is derived from the
 # step it names, never declared.
 #

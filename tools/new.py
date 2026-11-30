@@ -8,7 +8,7 @@ The result is a repository that works the way this starter teaches: AGENTS.md an
 `tools/gonk.py`, the `.gonk/` wiring, and a sample worth working on:
 
   openspec/specs/         what the library does now (catalog, members, loans, renewals, overdue)
-  openspec/changes/       two changes in flight, ready to `seed` into ledger items
+  openspec/changes/       two changes in flight, each to be filed as one story on the ledger
   openspec/vectors.json   every scenario of the specs as steps any language's tests run
   artifacts/service/      an HTTP JSON API over the lending rules (time is an input)
   artifacts/cli/          a command-line client of that API
@@ -377,6 +377,14 @@ def justfile(target_dir: Path, names: list[str] | None = None) -> str:
     return "\n\n".join(kept) + "\n"
 
 
+def sample_changes(dest: Path) -> list[str]:
+    """The changes in flight in a generated repository, `openspec/changes/<id>/`."""
+    changes = dest / "openspec" / "changes"
+    if not changes.is_dir():
+        return []
+    return sorted(p.name for p in changes.iterdir() if p.is_dir() and p.name != "archive")
+
+
 def generate(dest: Path, target: str, process: list[str] | None = None) -> list[Path]:
     """Write the repository into `dest` (absent or empty); answer the files written.
 
@@ -476,10 +484,13 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if "review-every-commit" in names:
         steps.append("git config core.hooksPath hooks/git     the post-commit review hook")
+    # A change is one story, never one item per task: file each change in flight once.
     steps += [
-        "python3 tools/gonk.py seed                   file the open changes' tasks as items",
-        "python3 tools/gonk.py next                   what to do first, and why",
+        f"python3 tools/gonk.py file --key story:<ledger>:{change} --labels story,change:{change} "
+        f'"{change}: <outcome>"'
+        for change in sample_changes(dest)
     ]
+    steps.append("python3 tools/gonk.py next                   what to do first, and why")
     print("\nnext, in that directory:\n" + "".join(f"  {s}\n" for s in steps))
     print("AGENTS.md holds this process's rules; README.md walks through the sample.")
     return 0
