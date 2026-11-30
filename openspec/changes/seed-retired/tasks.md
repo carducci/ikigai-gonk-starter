@@ -16,5 +16,5 @@ is CI's gate.
 
 ## 3. Verify
 
-- [ ] 3.1 `scripts/gates.sh` passes (Seed files no task as a ledger item)
-- [ ] 3.2 `openspec validate seed-retired --strict` passes (Seed files no task as a ledger item)
+- [x] 3.1 `scripts/gates.sh` passes (Seed files no task as a ledger item)
+- [x] 3.2 `openspec validate seed-retired --strict` passes (Seed files no task as a ledger item)

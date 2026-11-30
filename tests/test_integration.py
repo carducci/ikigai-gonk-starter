@@ -416,9 +416,8 @@ class AgainstARealGonk(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertRegex(out, rf"^library#{number} ")
             self.assertNotIn("existing", out)
-        code, out = tool(
-            repo, "file", "add-holds: again", "--key", "story:library:add-holds", "--labels", "story"
-        )
+        again = ["add-holds: again", "--key", "story:library:add-holds", "--labels", "story"]
+        code, out = tool(repo, "file", *again)
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"^library#1 \S+ existing open")
 
