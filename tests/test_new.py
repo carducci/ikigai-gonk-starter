@@ -462,10 +462,14 @@ class OneStoryPerChange(unittest.TestCase):
     def test_the_next_steps_file_each_sample_change_as_one_story(self):
         _, out = self.generate("--target", "python")
         steps = out.split("next, in that directory:", 1)[1]
-        for change in ["add-holds", "cap-late-fees"]:
+        stories = [
+            ("add-holds", "artifact:service,artifact:cli"),
+            ("cap-late-fees", "artifact:service"),
+        ]
+        for change, artifacts in stories:
             self.assertIn(
                 f"python3 tools/gonk.py file --key story:<ledger>:{change} "
-                f'--labels story,change:{change} "{change}: <outcome>"',
+                f'--labels story,change:{change},{artifacts} "{change}: <outcome>"',
                 steps,
             )
         self.assertNotRegex(out, SEED)

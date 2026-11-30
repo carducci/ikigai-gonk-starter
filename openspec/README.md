@@ -22,10 +22,11 @@ teaches it and lifts it to a graph.
 **A change is one story on the ledger**, never one item per task. File each change once:
 
 ```sh
-python3 tools/gonk.py file --key story:<ledger>:<change> --labels story,change:<change> "<change>: <outcome>"
+python3 tools/gonk.py file --key story:<ledger>:<change> --labels story,change:<change>,artifact:<name> "<change>: <outcome>"
 ```
 
-The key makes a second filing file nothing. Whoever claims the story applies the whole change
+It carries one `artifact:<name>` label for each artifact the proposal's `Artifacts:` line names
+(none when it names none). The key makes a second filing file nothing. Whoever claims the story applies the whole change
 in one pull request, and `tasks.md` is that holder's checklist, worked in its written order.
 
 ## Three conventions that are ours, not OpenSpec's

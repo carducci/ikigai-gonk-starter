@@ -77,9 +77,11 @@ just new ../library --target python        # or: python3 tools/new.py ../library
 cd ../library
 python3 scripts/test.py                    # every test, as its CI runs them
 python3 tools/gonk.py init --ledger library --socket ~/.ikigai/gonk.sock --holder me
-python3 tools/gonk.py file --key story:library:add-holds --labels story,change:add-holds \
+python3 tools/gonk.py file --key story:library:add-holds \
+    --labels story,change:add-holds,artifact:service,artifact:cli \
     "add-holds: a place in line for a title that is out"   # each change, as one story
-python3 tools/gonk.py file --key story:library:cap-late-fees --labels story,change:cap-late-fees \
+python3 tools/gonk.py file --key story:library:cap-late-fees \
+    --labels story,change:cap-late-fees,artifact:service \
     "cap-late-fees: late fees capped at ten dollars"
 python3 tools/gonk.py next                 # what is ready, ranked, and why
 python3 tools/gonk.py claim 1
@@ -96,7 +98,8 @@ same vector file. This repository's CI generates every target into a scratch dir
 its tests, so a template that has gone stale fails.
 
 **A change is one story.** Each change in `openspec/changes/<id>/` is filed once, as one item
-keyed `story:<ledger>:<id>` and labeled `story` and `change:<id>`; a second `file` with the
+keyed `story:<ledger>:<id>` and labeled `story`, `change:<id>` and `artifact:<name>` for each
+artifact its proposal's `Artifacts:` line names; a second `file` with the
 same key files nothing, since the ledger answers `existing` for a key it already holds.
 Whoever claims the story applies the whole change, in one pull request, and its
 `tasks.md` is that holder's checklist, worked in its written order: the tasks are never

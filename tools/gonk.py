@@ -641,7 +641,8 @@ APPENDED = re.compile(r"^(\S+#\d+) (\S+)(?: (existing) (\S+))?\s*$", re.MULTILIN
 # `openspec apply`; its tasks are that builder's checklist in tasks.md (seed-retired, D1).
 SEED_RETIRED = (
     "seed: a change is one story, never one item per task. File it once: python3 tools/gonk.py "
-    'file --key story:<ledger>:<change> --labels story,change:<change> "<change>: <outcome>"; '
+    "file --key story:<ledger>:<change> --labels story,change:<change>,artifact:<name> "
+    '"<change>: <outcome>"; '
     "its tasks stay in tasks.md for the builder's openspec apply."
 )
 
@@ -987,7 +988,8 @@ def cmd_init(args, cfg: Config, make_ikigai) -> int:
             f"{len(changes)} change(s) in flight ({', '.join(c.id for c in changes)}), "
             f"{tasks} open task(s): each change is one story, filed once with `python3 "
             f"tools/gonk.py file --key story:{cfg.ledger or '<ledger>'}:<change> --labels "
-            'story,change:<change> "<change>: <outcome>"`',
+            'story,change:<change>,artifact:<name> "<change>: <outcome>"`, one artifact label '
+            "for each artifact its proposal names",
         )
 
     process = read_process(repo)

@@ -385,6 +385,19 @@ def sample_changes(dest: Path) -> list[str]:
     return sorted(p.name for p in changes.iterdir() if p.is_dir() and p.name != "archive")
 
 
+def story_labels(dest: Path, change: str) -> str:
+    """A change's story labels: `story`, `change:<id>`, and `artifact:<name>` for each artifact
+    its proposal's `Artifacts:` line names, which the saved artifact queries find it by."""
+    labels = ["story", f"change:{change}"]
+    proposal = dest / "openspec" / "changes" / change / "proposal.md"
+    if proposal.is_file():
+        for line in proposal.read_text(encoding="utf-8").splitlines():
+            text = line.strip().lstrip("-* ").strip()
+            if text.startswith("Artifacts:"):
+                labels += [f"artifact:{name}" for name in re.findall(r"`([^`]+)`", text)]
+    return ",".join(labels)
+
+
 def generate(dest: Path, target: str, process: list[str] | None = None) -> list[Path]:
     """Write the repository into `dest` (absent or empty); answer the files written.
 
@@ -486,8 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         steps.append("git config core.hooksPath hooks/git     the post-commit review hook")
     # A change is one story, never one item per task: file each change in flight once.
     steps += [
-        f"python3 tools/gonk.py file --key story:<ledger>:{change} --labels story,change:{change} "
-        f'"{change}: <outcome>"'
+        f"python3 tools/gonk.py file --key story:<ledger>:{change} "
+        f'--labels {story_labels(dest, change)} "{change}: <outcome>"'
         for change in sample_changes(dest)
     ]
     steps.append("python3 tools/gonk.py next                   what to do first, and why")
