@@ -61,19 +61,29 @@ class RunnerGuard(unittest.TestCase):
     """
 
     def refuse(self, script: str, sudo_user: str | None):
-        env = {k: v for k, v in os.environ.items()
-               if k not in ("GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "SUDO_USER")}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("GITHUB_ACTIONS", "RUNNER_ENVIRONMENT", "SUDO_USER")
+        }
         if sudo_user is not None:
             env["SUDO_USER"] = sudo_user
         with tempfile.TemporaryDirectory() as scratch:
             env["TMPDIR"] = scratch  # the script's first act past the guard is mktemp -d
-            r = subprocess.run(["bash", str(TESTS / script)], capture_output=True, text=True,
-                               timeout=60, env=env, cwd=scratch)
+            r = subprocess.run(
+                ["bash", str(TESTS / script)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=env,
+                cwd=scratch,
+            )
             self.assertEqual(os.listdir(scratch), [], f"{script} touched {scratch}")
         self.assertEqual(r.returncode, 2, f"{script}:\n{r.stdout}\n{r.stderr}")
         self.assertEqual(r.stdout, "", f"{script} went past its guard")
-        self.assertTrue(r.stderr.startswith(f"{script}: refusing to run outside a GitHub-hosted"),
-                        r.stderr)
+        self.assertTrue(
+            r.stderr.startswith(f"{script}: refusing to run outside a GitHub-hosted"), r.stderr
+        )
         return r.stderr
 
     def test_under_sudo_the_refusal_names_the_variables_to_pass(self):

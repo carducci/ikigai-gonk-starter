@@ -14,4 +14,4 @@ before he merges it (carducci#1938); both worker-boundary jobs pass on the PR af
 ## 2. Verify
 
 - [ ] 2.1 `scripts/gates.sh` passes (The runner guard stays strict and says why it refused)
-- [ ] 2.2 `openspec validate ci-runner-env --strict` passes (The runner guard stays strict and says why it refused)
+- [x] 2.2 `openspec validate ci-runner-env --strict` passes (The runner guard stays strict and says why it refused)
