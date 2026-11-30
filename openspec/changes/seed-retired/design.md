@@ -1,0 +1,15 @@
+# Design: seed-retired (starter)
+
+## D1. Refuse, don't delete
+
+`seed` stays as a subcommand and refuses, so anyone used to it reads what to do instead of
+argparse's "invalid choice". Message, one line:
+
+`seed: a change is one story, never one item per task. File it once: python3 tools/gonk.py file --key story:<ledger>:<change> --labels story,change:<change> --title "<change>: <outcome>"; its tasks stay in tasks.md for the builder's openspec apply.`
+
+## D2. What goes with it
+
+The helpers only `seed` used, and their tests (`tests/test_seed.py`, `tests/test_seed_model_hint.py`),
+go. The task-model hint (`[haiku]`, `[sonnet]`) stays a convention of `tasks.md` for whoever applies
+the change; nothing files it any more. Tests that run `seed` as a step (`tests/test_new.py`,
+`tests/test_integration.py`) file the sample change with `file` instead.
