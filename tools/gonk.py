@@ -800,103 +800,20 @@ def order_pairs(change: Change, seeded: dict[str, Seeded]) -> list[tuple[Task, T
     ]
 
 
+# A change is one story: one item, keyed by the change, that one builder applies whole with
+# `openspec apply`; its tasks are that builder's checklist in tasks.md (seed-retired, D1).
+SEED_RETIRED = (
+    "seed: a change is one story, never one item per task. File it once: python3 tools/gonk.py "
+    'file --key story:<ledger>:<change> --labels story,change:<change> "<change>: <outcome>"; '
+    "its tasks stay in tasks.md for the builder's openspec apply."
+)
+
+
 def cmd_seed(args, cfg: Config, make_ikigai) -> int:
-    """File one ledger item per open task of every change in flight, keyed by the task's IRI,
-    then link each task's item to the next one's with `blocks`.
-
-    The order of an OpenSpec tasks.md IS a dependency (1.2 is written assuming 1.1 is done),
-    and without it the ledger's `next` ranks unprioritized items newest first, so freshly
-    seeded tasks would come out last-first. With the links, only the first open task of each
-    change is ready; closing it makes the next one ready.
-
-    Idempotent through the ledger itself: an append whose key an item already carries files
-    nothing and answers `existing`, in the same store update that would have filed it, so two
-    seeds at once cannot both file a task. A link is added only when it is missing (a link
-    from an item filed by this run always is), so a rerun changes nothing. Reordering a
-    tasks.md after seeding leaves the old links in place; `next` names any cycle that makes,
-    with the `delete` that removes a link."""
-    changes = open_changes(cfg.repo, cfg.layout)
-    todo = [(c, t) for c in changes for t in c.tasks if not t.done]
-    for _, t in todo:
-        if t.hint_error:
-            raise ConfigError(t.hint_error)
-    here = repo_name(cfg.repo) if any(t.model and not t.repo for _, t in todo) else ""
-    checked = sum(1 for c in changes for t in c.tasks if t.done)
-    if not args.dry_run:
-        need(cfg, "ledger", "target")
-    if not todo:
-        print(f"seed: no open tasks in {len(changes)} change(s) in flight; nothing to file")
-        return 0
-    if args.dry_run:
-        for change, task in todo:
-            request, _, what = seed_request(change, task, here)
-            labels = request.split(" ")[0]
-            print(f"would file  {what}\n            {labels}\n            key={task.iri}")
-        planned = {t.iri: None for _, t in todo}
-        pairs = [p for c in changes for p in order_pairs(c, planned)]
-        for a, b in pairs:
-            print(f"would link  {a.change} {a.number} blocks {b.number}")
-        print(
-            f"\nseed --dry-run: {len(todo)} open task(s) would be filed, in "
-            f"{len(pairs)} order link(s); {checked} checked off"
-        )
-        return 0
-    ikigai = make_ikigai(cfg.target)
-    filed = existing = failed = 0
-    seeded: dict[str, Seeded] = {}
-    for change, task in todo:
-        words, content, what = seed_request(change, task, here)
-        answer = ikigai.run(f"sink {cfg.resource('append')} {words}", stdin=content)
-        m = APPENDED.search(answer.out) if answer.ok else None
-        if m is None:
-            failed += 1
-            print(f"failed      {what}: {answer.text() or f'exit {answer.code}'}", file=sys.stderr)
-            continue
-        seeded[task.iri] = Seeded(task, m.group(1), m.group(2), new=not m.group(3))
-        if m.group(3):
-            existing += 1
-            print(f"existing    {m.group(1)} {what} ({m.group(4)})")
-        else:
-            filed += 1
-            print(f"filed       {m.group(1)} {what}")
-    linked = 0
-    for change in changes:
-        for a, b in order_pairs(change, seeded):
-            first, then = seeded[a.iri], seeded[b.iri]
-            what = (
-                f"{first.display} blocks {then.display} ({a.change} {a.number} before {b.number})"
-            )
-            if not (first.new or then.new):
-                # Both were there before this run: the link is too, unless an earlier seed
-                # stopped between filing and linking. Ask rather than write, so a rerun
-                # leaves every item's modified time alone.
-                item, err = item_json(cfg, ikigai, first.number)
-                if item is None:
-                    failed += 1
-                    print(
-                        f"failed      {what}: could not read {first.display}: {err}",
-                        file=sys.stderr,
-                    )
-                    continue
-                if blocks(item, then.iri):
-                    continue
-            # The object goes in by pipe, where `link` takes it (`content`); an IRI rather than
-            # `library#3`, since `#` starts a comment in the engine grammar.
-            command = f"sink {cfg.resource('link')} item={first.iri} type=blocks"
-            answer = ikigai.run(command, stdin=then.iri)
-            if answer.ok:
-                linked += 1
-                print(f"ordered     {what}")
-            else:
-                failed += 1
-                print(
-                    f"failed      {what}: {answer.text() or f'exit {answer.code}'}", file=sys.stderr
-                )
-    print(
-        f"\nseed: {filed} filed, {existing} already filed, {checked} checked off (not filed), "
-        f"{linked} order link(s) added" + (f", {failed} FAILED" if failed else "")
-    )
-    return 1 if failed else 0
+    """Retired: refuses, with or without `--dry-run`, files nothing and asks gonk nothing. It
+    stays a subcommand so whoever is used to it reads what to do instead of an invalid choice.
+    Not a sensor: every profile's repo carries this command, and only `spec` states the rule."""
+    raise ConfigError(SEED_RETIRED)
 
 
 # --------------------------------------------------------------------------- saved scripts
@@ -2081,11 +1998,9 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(run=cmd_file)
 
     s = sub.add_parser(
-        "seed", help="file each open task of the changes in flight as a ledger item (idempotent)"
+        "seed", help="retired: a change is one story, filed once with `file --key story:...`"
     )
-    s.add_argument(
-        "--dry-run", action="store_true", help="list what would be filed; ask gonk nothing"
-    )
+    s.add_argument("--dry-run", action="store_true", help="refuses the same way")
     s.set_defaults(run=cmd_seed)
 
     s = sub.add_parser("next", help="the ready set, ranked")

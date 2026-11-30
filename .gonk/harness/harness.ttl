@@ -284,14 +284,6 @@ guide:keep-the-spec-true a harness:Guide ;
     harness:direction harness:feedforward ; harness:execution harness:inferential ;
     harness:stage harness:merge ; harness:category harness:maintainability .
 
-ctl:seed-orders-tasks a harness:Control ;
-    rdfs:label "seed: tasks in their written order" ;
-    rdfs:comment "`tools/gonk.py seed` files each open task once, keyed by its IRI, and links each to the next with `blocks`, so the ledger's `next` offers a change's tasks in the order tasks.md lists them. A guide a program applies: it shapes what is offered rather than refusing anything." ;
-    harness:direction harness:feedforward ; harness:execution harness:computational ;
-    harness:stage harness:toolCall ; harness:category harness:behavior ;
-    harness:enforcedAt "tools/gonk.py#cmd_seed" ;
-    harness:statedBy guide:take-what-next-offers .
-
 # ── workers (profiles/harness/workers.ttl)
 
 guide:dispatcher-marks-the-work a harness:Guide ;
