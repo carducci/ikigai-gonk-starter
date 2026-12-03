@@ -1024,6 +1024,33 @@ def is_story(item: dict) -> bool:
     return story_change(item) is not None
 
 
+def review_dispatched(item: dict, routers: list[str] | None) -> bool:
+    """Whether the item's newest dispatch by a router names `review`: this run is a review of the
+    item's pull request, whatever else the item is. Read from the dispatch, as the routing is
+    (`dispatch_problem`): a label alone says nothing about who set it."""
+    dispatches = [
+        c
+        for c in item.get("comments") or []
+        if gonk.parse_dispatch(c.get("text") or "") is not None and by_router(c, routers or [])
+    ]
+    if not dispatches:
+        return False
+    newest = max(dispatches, key=lambda c: instant(c.get("time")) or EPOCH)
+    named, _ = gonk.parse_dispatch(newest.get("text") or "")
+    return "review" in named
+
+
+def story_run(item: dict, routers: list[str] | None) -> str | None:
+    """The change this run applies as a story, or None when the run is not a story's.
+
+    A story item dispatched for its REVIEW is not a story run (carducci#1962). The router names
+    `story` and `change:<id>` on every dispatch of a story, its review included, because the pin
+    check asks for them; read as a story, the reviewer ran the builder's checks and preamble and
+    wrote no verdict, so no story could be reviewed. A review of a story is a review like any
+    other: the review brief, a worktree of its own, and the `REVIEW:` line."""
+    return None if review_dispatched(item, routers) else story_change(item)
+
+
 def claim_kind(item: dict) -> str:
     """What an item's claim counts against under `max_per_repo`: `review`, `story` or `other`.
     A review counts only against reviews and a story only against stories, so a builder runs
@@ -2439,7 +2466,7 @@ def brief(
         "{ledger}": ledger,
         "{pr_url}": (stacked_on or {}).get("url") or "",
     }
-    change = story_change(item)
+    change = story_run(item, routers)
     if change:
         story = story or load_story({}, "defaults")
         build = story_build(story, change)
@@ -2894,11 +2921,12 @@ class Worker:
 
     def work_claimed(self, item: dict, repo: Repo, beat: Heartbeat) -> Outcome:
         number, display, holder = item["number"], item.get("display"), self.cfg.holder
-        if is_story(item) and (problem := story_base_problem(item)):
+        change = story_run(item, self.wc.routers)
+        if change is not None and (problem := story_base_problem(item)):
             note = f"gonk worker `{holder}` hands {display} back without starting: {problem}."
             self.release_if_ours(number, note)
             return Outcome(NOT_HANDED_BACK, note)
-        if is_story(item) and (base := story_base(item)):
+        if change is not None and (base := story_base(item)):
             repo = dataclasses.replace(
                 repo, base=base
             )  # its chain's feature branch, for the whole run
@@ -2929,7 +2957,7 @@ class Worker:
             own = bool(stacked_on and stacked_on.get("own"))
             for line in self.sweep(repo, number):
                 log(line)
-            ws = make_workspace(self.root, repo, number, start, story_change(item), own)
+            ws = make_workspace(self.root, repo, number, start, change, own)
             prepared = run_prepare(repo, ws, self.shutdown, beat, self.wc.grace)
         if prepared:
             kind, failed = prepared
@@ -2972,8 +3000,8 @@ class Worker:
         )
         review_before = review_refs(ws.path)[0] if "review" in self.wc.labels else None
         story = None
-        if is_story(item):
-            change, table = story_change(item), self.wc.story or load_story({}, "defaults")
+        if change is not None:
+            table = self.wc.story or load_story({}, "defaults")
             story = StoryWatch(
                 ws, change, gh, repo.base, table["stall"], table["check"],
                 title=f"{change}: {(item.get('title') or '').strip()}",
