@@ -42,6 +42,7 @@ class AStorysReview(unittest.TestCase):
         self.assertIn("You are an unattended worker", prompt)
         self.assertIn(BRIEF, prompt)
         self.assertNotIn("You are an unattended builder", prompt)
+        self.assertIn("8. This run is a REVIEW, not a build", prompt)
         self.assertNotIn("Apply the OpenSpec change", prompt)
         newest = self.s.ledger.items[n]["comments"][-1]["text"]
         self.assertTrue(newest.startswith("Evidence:"), newest)

@@ -2277,6 +2277,17 @@ OWN_PR_RULE = """\
    pushes update that one, which stays a draft. See its CI to green, fixing what fails."""
 
 
+# Added for a run its dispatcher sent as a review: the item's title and body say what was built
+REVIEW_RULE = """\
+8. This run is a REVIEW, not a build: your dispatcher sent this item to a reviewer. Your task
+   is the dispatcher's newest note below that asks for a review, in full, not the item's title
+   and body, which say what was built. Build nothing again. End your report with the `REVIEW:`
+   line that note asks for.
+"""
+ITEM_LINE = "\nThe item, {display} on the ledger"
+assert ITEM_LINE in PREAMBLE
+
+
 STORY_PREAMBLE = """\
 You are an unattended builder. A gonk ledger item, a STORY, was claimed for you by the worker
 loop, which renews its lease while you run, checkpoints your branch, and hands the item back
@@ -2485,6 +2496,8 @@ def brief(
             }
         )
         preamble = STORY_PREAMBLE
+    elif review_dispatched(item, routers):
+        preamble = preamble.replace(ITEM_LINE, REVIEW_RULE + ITEM_LINE)
     # One pass, so an inserted value (a branch named `feature/{base}`) is never expanded again.
     tokens = re.compile("|".join(map(re.escape, values)))
     text = tokens.sub(lambda m: values[m.group(0)], preamble)
