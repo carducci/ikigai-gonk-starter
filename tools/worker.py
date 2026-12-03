@@ -2346,6 +2346,10 @@ MAX_COMMENTS_IN_BRIEF = 20
 MAX_COMMENT_LINES = 40
 MAX_COMMENT_TEXT = 2000
 MAX_BRIEF_COMMENTS = 8000
+# A dispatcher's note is carried whole: a review's brief is one, some 7,000 characters and 80 lines
+# long, and cut at the bounds above it lost its last steps and its `REVIEW:` line (carducci#1962)
+MAX_NOTE_TEXT = 16000
+MAX_BRIEF_NOTES = 32000
 
 
 def fence(text: str) -> str:
@@ -2371,37 +2375,38 @@ def brief_comments(item: dict, routers: list[str] | None = None) -> str:
     others, not instructions. The dispatch comments themselves are left out (they are routing,
     not notes), and so are the worker's own hand-back comments (`Evidence:` and `gonk worker`),
     which are what the worker said back. The whole is bounded: a flood of comments must not push
-    the item itself out of the prompt.
+    the item itself out of the prompt. The dispatcher's notes have the wider bounds and are chosen
+    first: one of them may be the whole task (a review's brief).
     """
     routers = routers or []
     comments = sorted(item.get("comments") or [], key=lambda c: instant(c.get("time")) or EPOCH)
     entries: list[tuple[int, bool, dict, str]] = []
-    newest_dispatch = -1
     for at, comment in enumerate(comments):
         text = (comment.get("text") or "").strip()
         if not text or text.startswith(HAND_BACK_PREFIXES):
             continue
         trusted = by_router(comment, routers)
         if trusted and gonk.parse_dispatch(text) is not None:
-            newest_dispatch = at
             continue
         lines = text.splitlines()
-        if len(lines) > MAX_COMMENT_LINES:
+        if not trusted and len(lines) > MAX_COMMENT_LINES:
             text = "\n".join(lines[:MAX_COMMENT_LINES]) + "\n[...]"
-        if len(text) > MAX_COMMENT_TEXT:
-            text = text[:MAX_COMMENT_TEXT] + "[...]"
+        limit = MAX_NOTE_TEXT if trusted else MAX_COMMENT_TEXT
+        if len(text) > limit:
+            text = text[:limit] + "[...]"
         entries.append((at, trusted, comment, text))
     chosen: list[tuple[int, bool, dict, str]] = []
-    total, truncated = 0, False
-    # The dispatcher's notes since its newest dispatch first, then the rest newest first.
-    first = sorted(entries, key=lambda e: (e[1] and e[0] > newest_dispatch, e[0]))
-    for entry in reversed(first):
-        text = entry[3]
-        if total + len(text) > MAX_BRIEF_COMMENTS or len(chosen) >= MAX_COMMENTS_IN_BRIEF:
-            truncated = True
-            break
-        chosen.append(entry)
-        total += len(text)
+    truncated = False
+    # The dispatcher's notes first, under their own bound, so others' comments cannot crowd them
+    # out; each kind newest first.
+    for trusted, limit in ((True, MAX_BRIEF_NOTES), (False, MAX_BRIEF_COMMENTS)):
+        total = 0
+        for entry in reversed([e for e in entries if e[1] == trusted]):
+            if total + len(entry[3]) > limit or len(chosen) >= MAX_COMMENTS_IN_BRIEF:
+                truncated = True
+                break
+            chosen.append(entry)
+            total += len(entry[3])
     kept: list[tuple[bool, str]] = []
     for _, trusted, comment, text in sorted(chosen, key=lambda entry: entry[0]):
         author = (comment.get("author") or "").strip() or "an author the ledger did not record"
