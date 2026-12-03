@@ -966,6 +966,14 @@ directories), the evidence directory must hold at least one PNG.
 hands the story back with its pull request as the evidence, still a draft: the router reviews it
 and marks it ready after a clean review. The worker never marks a pull request ready, and makes
 one an agent opened ready a draft again.
+
+**A story's review is a review, not a story run** (carducci#1962). The router names `story` and
+`change:<id>` on every dispatch of a story, its review included, because the pin check asks for
+them. When the item's newest dispatch by a router names `review`, the run is a review like any
+other: the review brief, a worktree of its own (never `story/<id>`), none of the story checks, and
+the `REVIEW:` verdict line. The kind is read from that dispatch, never from the `review` label
+alone, so a story back with its builder after a review is a story again.
+
 Otherwise the pull request stays a draft, the worktree is kept, and the item is released with the
 check lines, the agent's report (a `Question for Dax:` reaches the item this way) and no evidence:
 nothing reaches the dispatcher as done unless the checks pass. Dispatched again, the story resumes
