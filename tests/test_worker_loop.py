@@ -929,6 +929,11 @@ class TheLoop(unittest.TestCase):
         self.assertNotIn("Evidence: https://github.com/acme/lib/pull/99", prompt)
         self.assertNotIn("gonk worker `w1` handed this back", prompt)
 
+    def test_only_a_run_dispatched_as_a_review_is_told_it_is_one(self):
+        n = self.ledger.file("Fix the due dates", ["worker:w1", "repo:lib"], body="They are off.")
+        self.run_once()
+        self.assertNotIn("This run is a REVIEW", self.rig.prompt(n))
+
     def test_the_brief_bounds_the_comments_it_carries(self):
         n = self.ledger.file("Fix the due dates", ["worker:w1", "repo:lib"], body="They are off.")
         long_text = "x" * 5000

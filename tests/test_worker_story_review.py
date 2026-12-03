@@ -15,6 +15,10 @@ from worker_support import DISPATCHER, worker
 
 REVIEWER = '["worker:w1", "review"]'
 BRIEF = "Review https://github.com/acme/lib/pull/7 at 80dada7: attack the whole change."
+# The size of the router's real review brief: 81 lines, some 7,200 characters
+LONG_BRIEF = "\n".join(
+    [BRIEF, *(f"{i}. " + "step " * 17 for i in range(1, 80)), "Hand back with a `REVIEW:` line."]
+)
 
 
 class AStorysReview(unittest.TestCase):
@@ -38,6 +42,7 @@ class AStorysReview(unittest.TestCase):
         self.assertIn("You are an unattended worker", prompt)
         self.assertIn(BRIEF, prompt)
         self.assertNotIn("You are an unattended builder", prompt)
+        self.assertIn("8. This run is a REVIEW, not a build", prompt)
         self.assertNotIn("Apply the OpenSpec change", prompt)
         newest = self.s.ledger.items[n]["comments"][-1]["text"]
         self.assertTrue(newest.startswith("Evidence:"), newest)
@@ -54,6 +59,34 @@ class AStorysReview(unittest.TestCase):
         self.assertIn(
             "has no `REVIEW:` verdict line", self.s.ledger.items[n]["comments"][-1]["text"]
         )
+
+
+class TheReviewsBrief(unittest.TestCase):
+    """2026-12-03, carducci#1927: the fix above ran the review as a review, and its agent found
+    the router's brief cut off at step 4 of 9, with no word of the `REVIEW:` line."""
+
+    def setUp(self):
+        self.s = StoryRig(self)
+
+    def prompt(self, *after: str, brief: str = LONG_BRIEF) -> str:
+        n = self.s.ledger.file("Build the widget", [*story_labels(CHANGE), "review"], body="Apply.")
+        self.s.ledger.add_comment(n, brief, author=DISPATCHER)
+        for text in after:
+            self.s.ledger.add_comment(n, text)
+        self.s.rig.agent_flags = ["--report", "REVIEW: clean\n"]
+        self.s.rig.configure(labels=REVIEWER)
+        self.s.rig.worker(self.s.ledger).run_once()
+        return self.s.rig.prompt(n)
+
+    def test_the_routers_brief_reaches_the_reviewer_whole(self):
+        self.assertIn(LONG_BRIEF, self.prompt())
+
+    def test_comments_by_others_do_not_crowd_it_out(self):
+        self.assertIn(LONG_BRIEF, self.prompt(*["x" * 1900] * 5))
+
+    def test_a_note_past_the_wider_bound_is_still_cut(self):
+        flood = "y" * (worker.MAX_NOTE_TEXT + 1)
+        self.assertNotIn(flood, self.prompt(brief=flood))
 
 
 class TheStoryItself(unittest.TestCase):
