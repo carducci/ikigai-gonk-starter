@@ -1024,9 +1024,31 @@ def is_story(item: dict) -> bool:
     return story_change(item) is not None
 
 
+def review_dispatched(item: dict, routers: list[str] | None) -> bool:
+    """Whether the item's newest dispatch by a router names `review`: this run is a review of the
+    item's pull request, whatever else the item is. Read from the dispatch, as the routing is
+    (`dispatch_problem`): a label alone says nothing about who set it."""
+    dispatches = [
+        c
+        for c in item.get("comments") or []
+        if gonk.parse_dispatch(c.get("text") or "") is not None and by_router(c, routers or [])
+    ]
+    if not dispatches:
+        return False
+    newest = max(dispatches, key=lambda c: instant(c.get("time")) or EPOCH)
+    named, _ = gonk.parse_dispatch(newest.get("text") or "")
+    return "review" in named
+
+
 def story_run(item: dict, routers: list[str] | None) -> str | None:
-    """The change this run applies as a story, or None when the run is not a story's."""
-    return story_change(item)
+    """The change this run applies as a story, or None when the run is not a story's.
+
+    A story item dispatched for its REVIEW is not a story run (carducci#1962). The router names
+    `story` and `change:<id>` on every dispatch of a story, its review included, because the pin
+    check asks for them; read as a story, the reviewer ran the builder's checks and preamble and
+    wrote no verdict, so no story could be reviewed. A review of a story is a review like any
+    other: the review brief, a worktree of its own, and the `REVIEW:` line."""
+    return None if review_dispatched(item, routers) else story_change(item)
 
 
 def claim_kind(item: dict) -> str:
