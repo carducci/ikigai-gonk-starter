@@ -1892,7 +1892,8 @@ def make_workspace(
 def carry_skill_from_base(tree: Path, base: str) -> None:
     """A resumed story branch cut before the apply skill was merged into its base never gets it
     by waiting: merge origin's base into it, so the skill gate reads what the base carries. A
-    merge that conflicts is undone, and the gate refuses as it would have."""
+    merge that conflicts is undone, and the skill alone is taken from the base, so a conflict
+    elsewhere never keeps a story from starting."""
     if (tree / APPLY_SKILL).is_file():
         return
     ref = f"origin/{base}"
@@ -1904,6 +1905,12 @@ def carry_skill_from_base(tree: Path, base: str) -> None:
     )  # fmt: skip
     if done.returncode:
         git("merge", "--abort", cwd=tree)
+        skill = APPLY_SKILL.as_posix()
+        if git("checkout", ref, "--", skill, cwd=tree).returncode == 0:
+            git(
+                "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost",
+                "commit", "--quiet", "-m", f"Carry {skill} from {ref}", cwd=tree,
+            )  # fmt: skip
 
 
 TREE_NAME = re.compile(r"^item-(\d+)(?:\.\d+)?\Z")
