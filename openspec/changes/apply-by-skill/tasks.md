@@ -14,5 +14,5 @@
 
 ## 3. Verify
 
-- [ ] 3.1 `scripts/gates.sh`
-- [ ] 3.2 `openspec validate apply-by-skill --strict`
+- [x] 3.1 `scripts/gates.sh`
+- [x] 3.2 `openspec validate apply-by-skill --strict`
