@@ -10,7 +10,7 @@
   checkout has no skill. Proof: `TheApplySkill` (A story does not start without the apply skill)
 - [x] 2.2 `STORY_PREAMBLE` begins `/openspec-apply-change {change}`; rule 2 says so and drops the fallback. Proof:
   `TheBrief` (A story's session begins with the apply skill)
-- [ ] 2.3 `worker/README.md`, "The brief"
+- [x] 2.3 `worker/README.md`, "The brief"
 
 ## 3. Verify
 
