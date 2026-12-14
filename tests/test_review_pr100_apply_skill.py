@@ -7,6 +7,7 @@ branch, never from its base: merging the skill into the base does not reach it."
 
 from __future__ import annotations
 
+import inspect
 import unittest
 
 from test_worker_story import CHANGE, StoryRig
@@ -14,6 +15,13 @@ from worker_support import git
 
 # Spelled out, not `worker.APPLY_SKILL`, so the tests also run at the base of the change.
 SKILL = ".claude/skills/openspec-apply-change/SKILL.md"
+
+
+def rig_without_skill(test: unittest.TestCase) -> StoryRig:
+    """A StoryRig whose main has no skill (at the base, StoryRig never writes one)."""
+    if "skill" in inspect.signature(StoryRig.__init__).parameters:
+        return StoryRig(test, skill=False)
+    return StoryRig(test)
 
 
 def merge_skill_into_main(s: StoryRig) -> None:
@@ -30,7 +38,7 @@ def merge_skill_into_main(s: StoryRig) -> None:
 
 class AStoryAfterTheSkillIsMerged(unittest.TestCase):
     def test_a_story_branch_cut_before_the_skill_runs_once_its_base_carries_it(self):
-        s = StoryRig(self, skill=False)
+        s = rig_without_skill(self)
         # A story already in flight: its branch was cut from main before the skill was merged.
         git("push", "-q", str(s.rig.origin), f"HEAD:refs/heads/story/{CHANGE}", cwd=s.seed)
         merge_skill_into_main(s)
@@ -43,7 +51,7 @@ class AStoryAfterTheSkillIsMerged(unittest.TestCase):
         )
 
     def test_a_story_refused_for_want_of_the_skill_runs_after_the_skill_is_merged(self):
-        s = StoryRig(self, skill=False)
+        s = rig_without_skill(self)
         n = s.story()
         s.run("--no-pr")  # at 6fc2c8d: handed back without starting; the worktree is kept
         merge_skill_into_main(s)
