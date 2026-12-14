@@ -188,8 +188,8 @@ class TheBrief(unittest.TestCase):
         for said in (
             "You are an unattended builder",
             f"Apply the OpenSpec change `{CHANGE}`",
-            ".claude/skills/openspec-apply-change",
-            f"openspec instructions apply --change {CHANGE}",
+            f"This session began with\n   `/openspec-apply-change {CHANGE}`",
+            "run the `openspec` commands it names",
             f"openspec/changes/{CHANGE}/explore.md",
             "Resume at the first unticked task",
             f"on the branch story/{CHANGE}",
@@ -204,6 +204,13 @@ class TheBrief(unittest.TestCase):
             self.assertIn(said, prompt)
         self.assertNotIn("gh pr create", prompt)
         self.assertEqual(re.findall(r"\{[a-z_]+\}", prompt), [], "every token is filled in")
+
+    def test_a_storys_session_begins_with_the_apply_skill(self):
+        n = self.s.story()
+        self.s.run()
+        self.assertTrue(
+            self.s.rig.prompt(n).startswith(f"/openspec-apply-change {CHANGE}\n\nYou are")
+        )
 
     def test_without_a_build_it_says_none_is_configured(self):
         n = self.s.story()

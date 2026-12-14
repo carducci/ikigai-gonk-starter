@@ -2305,6 +2305,8 @@ assert ITEM_LINE in PREAMBLE
 
 
 STORY_PREAMBLE = """\
+/openspec-apply-change {change}
+
 You are an unattended builder. A gonk ledger item, a STORY, was claimed for you by the worker
 loop, which renews its lease while you run, checkpoints your branch, and hands the item back
 when you exit. These rules are fixed; the item follows them. If this repository has an AGENTS.md
@@ -2313,9 +2315,10 @@ report or close an item, these rules win.
 
 1. You hold {display} through the worker. Do not claim, release, report or close it, and do
    not file new items: the worker and the dispatcher do those.
-2. Apply the OpenSpec change `{change}` start to finish, with this repository's OpenSpec apply
-   workflow: its `.claude/skills/openspec-apply-change` skill when it has one, else the steps
-   `openspec instructions apply --change {change}` prints. Read
+2. Apply the OpenSpec change `{change}` start to finish. This session began with
+   `/openspec-apply-change {change}`: that is this repository's own OpenSpec apply skill. Follow
+   its steps as written: run the `openspec` commands it names and read every file they list,
+   never the task list alone. Where it says to ask the user or to pause, rule 8 is how. Read
    `openspec/changes/{change}/explore.md` first when it is there, its `## Intent` first: it is
    Michael's intent for the change.
 3. Resume at the first unticked task in `openspec/changes/{change}/tasks.md`: a ticked task was
