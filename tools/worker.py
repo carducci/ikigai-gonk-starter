@@ -1013,6 +1013,22 @@ def story_base_problem(item: dict) -> str | None:
     return f"its `Base:` line names {name!r}, which is not a plain branch to start from"
 
 
+# apply-by-skill (Michael, 2026-12-14: "we actually use the tools, not just adopt the words"): a
+# story is applied with OpenSpec's own apply skill, which `openspec init --tools claude` commits
+# to the repository.
+APPLY_SKILL = Path(".claude") / "skills" / "openspec-apply-change" / "SKILL.md"
+
+
+def apply_skill_problem(tree: Path) -> str | None:
+    """Why a story cannot be applied in this checkout with OpenSpec's own apply skill, or None."""
+    if (tree / APPLY_SKILL).is_file():
+        return None
+    return (
+        f"this repository has no `{APPLY_SKILL.as_posix()}`, the OpenSpec apply skill a story is "
+        "applied with. Run `openspec init --tools claude` in it and merge what that writes"
+    )
+
+
 def story_change(item: dict) -> str | None:
     """The change a story applies, or None for an item that is not a story."""
     if STORY_LABEL not in (item.get("labels") or []) or story_problem(item):
@@ -2976,7 +2992,14 @@ class Worker:
             for line in self.sweep(repo, number):
                 log(line)
             ws = make_workspace(self.root, repo, number, start, change, own)
-            prepared = run_prepare(repo, ws, self.shutdown, beat, self.wc.grace)
+            unskilled = apply_skill_problem(ws.path) if change is not None else None
+            prepared = (
+                None if unskilled else run_prepare(repo, ws, self.shutdown, beat, self.wc.grace)
+            )
+        if unskilled:
+            note = f"gonk worker `{holder}` hands {display} back without starting: {unskilled}."
+            self.release_if_ours(number, note)
+            return Outcome(NOT_HANDED_BACK, note)
         if prepared:
             kind, failed = prepared
             where = f"the worktree is kept at {ws.path} (branch {ws.branch})"

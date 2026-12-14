@@ -931,9 +931,11 @@ The item's own kept worktrees (`item-<N>`, `item-<N>.<k>`) are removed first, af
 HEAD that is never forced (`git worktree add` refuses a branch checked out in another worktree).
 Because the branch keeps its name, the pull request a run opened is found again by the next.
 
-**The brief.** A story preamble in place of the usual one: apply the change with the repository's
-OpenSpec apply workflow (its `.claude/skills/openspec-apply-change` skill, or the steps `openspec
-instructions apply --change <id>` prints); read `openspec/changes/<id>/explore.md` first when it is
+**The brief.** A story preamble in place of the usual one. Its first line is
+`/openspec-apply-change <id>`, the repository's own OpenSpec apply skill
+(`.claude/skills/openspec-apply-change/SKILL.md`, written by `openspec init --tools claude`), so the
+session starts with the skill itself; the rules follow it. A story in a repository without that
+file is handed back without starting, saying so. The rules: follow the skill's steps as written; read `openspec/changes/<id>/explore.md` first when it is
 there, its `## Intent` first; resume at the first unticked task in `tasks.md` and tick each task in
 the commit that does it; commit small and often; run the configured build after each group; for UI
 work, run the app and save a PNG of each state in the evidence directory; never mark the pull

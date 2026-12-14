@@ -31,7 +31,7 @@ def story_labels(*changes: str) -> list[str]:
 class StoryRig:
     """A rig whose origin's main has the change `add-widget`, with three open tasks."""
 
-    def __init__(self, test: unittest.TestCase, tasks: int = 3) -> None:
+    def __init__(self, test: unittest.TestCase, tasks: int = 3, skill: bool = True) -> None:
         self.test = test
         self.rig = Rig(test)
         self.ledger = FakeLedger()
@@ -42,6 +42,10 @@ class StoryRig:
         (change / "tasks.md").write_text(
             "".join(f"- [ ] {i}. Task {i}\n" for i in range(1, tasks + 1))
         )
+        if skill:  # what `openspec init --tools claude` commits: the apply workflow itself
+            (self.seed / worker.APPLY_SKILL).parent.mkdir(parents=True)
+            (self.seed / worker.APPLY_SKILL).write_text("---\nname: openspec-apply-change\n---\n")
+            git("add", ".claude", cwd=self.seed)
         git("add", "openspec", cwd=self.seed)
         git("commit", "-q", "-m", "Propose add-widget", cwd=self.seed)
         git("push", "-q", str(self.rig.origin), "main", cwd=self.seed)
@@ -212,6 +216,27 @@ class TheBrief(unittest.TestCase):
         prompt = self.s.rig.prompt(n)
         self.assertIn("You are an unattended worker", prompt)
         self.assertNotIn("OpenSpec change", prompt)
+
+
+class TheApplySkill(unittest.TestCase):
+    """apply-by-skill: a story is applied with OpenSpec's own apply skill, or not at all."""
+
+    def test_a_repository_without_the_skill_gets_no_session(self):
+        s = StoryRig(self, skill=False)
+        n = s.story()
+        outcome = s.run()
+        self.assertEqual(outcome.code, worker.NOT_HANDED_BACK)
+        self.assertIn(f"#{n} back without starting", outcome.summary)
+        self.assertIn(".claude/skills/openspec-apply-change/SKILL.md", outcome.summary)
+        self.assertIn("openspec init --tools claude", outcome.summary)
+        self.assertFalse((s.rig.record / f"prompt-{n}.md").exists(), "no agent was given a prompt")
+        self.assertIsNone(s.ledger.items[n].get("claim"), "the item is let go")
+
+    def test_a_plain_item_needs_no_skill(self):
+        s = StoryRig(self, skill=False)
+        n = s.ledger.file("Small", ["worker:w1", "repo:lib"])
+        s.run()
+        self.assertIn("You are an unattended worker", s.rig.prompt(n))
 
 
 class TheBranch(unittest.TestCase):
