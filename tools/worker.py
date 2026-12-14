@@ -1872,6 +1872,8 @@ def make_workspace(
         git("worktree", "add", "--quiet", *track, new, branch, str(path), origin, cwd=source),
         "git worktree add",
     )
+    if story is not None and origin != f"origin/{repo.base}":
+        carry_skill_from_base(path, repo.base)
     # The report lives inside the worktree: an agent may write nowhere else (carducci#335).
     (path / ".gonk" / "state").mkdir(parents=True, exist_ok=True)
     exclude_state(path)
@@ -1885,6 +1887,23 @@ def make_workspace(
         cut=cut,
         dropped=dropped,
     )
+
+
+def carry_skill_from_base(tree: Path, base: str) -> None:
+    """A resumed story branch cut before the apply skill was merged into its base never gets it
+    by waiting: merge origin's base into it, so the skill gate reads what the base carries. A
+    merge that conflicts is undone, and the gate refuses as it would have."""
+    if (tree / APPLY_SKILL).is_file():
+        return
+    ref = f"origin/{base}"
+    if git("cat-file", "-e", f"{ref}:{APPLY_SKILL.as_posix()}", cwd=tree).returncode:
+        return
+    done = git(
+        "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost",
+        "merge", "--no-edit", "--quiet", ref, cwd=tree,
+    )  # fmt: skip
+    if done.returncode:
+        git("merge", "--abort", cwd=tree)
 
 
 TREE_NAME = re.compile(r"^item-(\d+)(?:\.\d+)?\Z")
