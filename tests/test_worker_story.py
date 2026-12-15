@@ -31,7 +31,7 @@ def story_labels(*changes: str) -> list[str]:
 class StoryRig:
     """A rig whose origin's main has the change `add-widget`, with three open tasks."""
 
-    def __init__(self, test: unittest.TestCase, tasks: int = 3) -> None:
+    def __init__(self, test: unittest.TestCase, tasks: int = 3, skill: bool = True) -> None:
         self.test = test
         self.rig = Rig(test)
         self.ledger = FakeLedger()
@@ -42,6 +42,10 @@ class StoryRig:
         (change / "tasks.md").write_text(
             "".join(f"- [ ] {i}. Task {i}\n" for i in range(1, tasks + 1))
         )
+        if skill:  # what `openspec init --tools claude` commits: the apply workflow itself
+            (self.seed / worker.APPLY_SKILL).parent.mkdir(parents=True)
+            (self.seed / worker.APPLY_SKILL).write_text("---\nname: openspec-apply-change\n---\n")
+            git("add", ".claude", cwd=self.seed)
         git("add", "openspec", cwd=self.seed)
         git("commit", "-q", "-m", "Propose add-widget", cwd=self.seed)
         git("push", "-q", str(self.rig.origin), "main", cwd=self.seed)
@@ -184,8 +188,8 @@ class TheBrief(unittest.TestCase):
         for said in (
             "You are an unattended builder",
             f"Apply the OpenSpec change `{CHANGE}`",
-            ".claude/skills/openspec-apply-change",
-            f"openspec instructions apply --change {CHANGE}",
+            f"This session began with\n   `/openspec-apply-change {CHANGE}`",
+            "run the `openspec` commands it names",
             f"openspec/changes/{CHANGE}/explore.md",
             "Resume at the first unticked task",
             f"on the branch story/{CHANGE}",
@@ -201,6 +205,13 @@ class TheBrief(unittest.TestCase):
         self.assertNotIn("gh pr create", prompt)
         self.assertEqual(re.findall(r"\{[a-z_]+\}", prompt), [], "every token is filled in")
 
+    def test_a_storys_session_begins_with_the_apply_skill(self):
+        n = self.s.story()
+        self.s.run()
+        self.assertTrue(
+            self.s.rig.prompt(n).startswith(f"/openspec-apply-change {CHANGE}\n\nYou are")
+        )
+
     def test_without_a_build_it_says_none_is_configured(self):
         n = self.s.story()
         self.s.run()
@@ -212,6 +223,27 @@ class TheBrief(unittest.TestCase):
         prompt = self.s.rig.prompt(n)
         self.assertIn("You are an unattended worker", prompt)
         self.assertNotIn("OpenSpec change", prompt)
+
+
+class TheApplySkill(unittest.TestCase):
+    """apply-by-skill: a story is applied with OpenSpec's own apply skill, or not at all."""
+
+    def test_a_repository_without_the_skill_gets_no_session(self):
+        s = StoryRig(self, skill=False)
+        n = s.story()
+        outcome = s.run()
+        self.assertEqual(outcome.code, worker.NOT_HANDED_BACK)
+        self.assertIn(f"#{n} back without starting", outcome.summary)
+        self.assertIn(".claude/skills/openspec-apply-change/SKILL.md", outcome.summary)
+        self.assertIn("openspec init --tools claude", outcome.summary)
+        self.assertFalse((s.rig.record / f"prompt-{n}.md").exists(), "no agent was given a prompt")
+        self.assertIsNone(s.ledger.items[n].get("claim"), "the item is let go")
+
+    def test_a_plain_item_needs_no_skill(self):
+        s = StoryRig(self, skill=False)
+        n = s.ledger.file("Small", ["worker:w1", "repo:lib"])
+        s.run()
+        self.assertIn("You are an unattended worker", s.rig.prompt(n))
 
 
 class TheBranch(unittest.TestCase):

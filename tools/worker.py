@@ -1013,6 +1013,22 @@ def story_base_problem(item: dict) -> str | None:
     return f"its `Base:` line names {name!r}, which is not a plain branch to start from"
 
 
+# apply-by-skill (Michael, 2026-12-14: "we actually use the tools, not just adopt the words"): a
+# story is applied with OpenSpec's own apply skill, which `openspec init --tools claude` commits
+# to the repository.
+APPLY_SKILL = Path(".claude") / "skills" / "openspec-apply-change" / "SKILL.md"
+
+
+def apply_skill_problem(tree: Path) -> str | None:
+    """Why a story cannot be applied in this checkout with OpenSpec's own apply skill, or None."""
+    if (tree / APPLY_SKILL).is_file():
+        return None
+    return (
+        f"this repository has no `{APPLY_SKILL.as_posix()}`, the OpenSpec apply skill a story is "
+        "applied with. Run `openspec init --tools claude` in it and merge what that writes"
+    )
+
+
 def story_change(item: dict) -> str | None:
     """The change a story applies, or None for an item that is not a story."""
     if STORY_LABEL not in (item.get("labels") or []) or story_problem(item):
@@ -1856,6 +1872,8 @@ def make_workspace(
         git("worktree", "add", "--quiet", *track, new, branch, str(path), origin, cwd=source),
         "git worktree add",
     )
+    if story is not None and origin != f"origin/{repo.base}":
+        carry_skill_from_base(path, repo.base)
     # The report lives inside the worktree: an agent may write nowhere else (carducci#335).
     (path / ".gonk" / "state").mkdir(parents=True, exist_ok=True)
     exclude_state(path)
@@ -1869,6 +1887,30 @@ def make_workspace(
         cut=cut,
         dropped=dropped,
     )
+
+
+def carry_skill_from_base(tree: Path, base: str) -> None:
+    """A resumed story branch cut before the apply skill was merged into its base never gets it
+    by waiting: merge origin's base into it, so the skill gate reads what the base carries. A
+    merge that conflicts is undone, and the skill alone is taken from the base, so a conflict
+    elsewhere never keeps a story from starting."""
+    if (tree / APPLY_SKILL).is_file():
+        return
+    ref = f"origin/{base}"
+    if git("cat-file", "-e", f"{ref}:{APPLY_SKILL.as_posix()}", cwd=tree).returncode:
+        return
+    done = git(
+        "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost",
+        "merge", "--no-edit", "--quiet", ref, cwd=tree,
+    )  # fmt: skip
+    if done.returncode:
+        git("merge", "--abort", cwd=tree)
+        skill = APPLY_SKILL.as_posix()
+        if git("checkout", ref, "--", skill, cwd=tree).returncode == 0:
+            git(
+                "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost",
+                "commit", "--quiet", "-m", f"Carry {skill} from {ref}", cwd=tree,
+            )  # fmt: skip
 
 
 TREE_NAME = re.compile(r"^item-(\d+)(?:\.\d+)?\Z")
@@ -2289,6 +2331,8 @@ assert ITEM_LINE in PREAMBLE
 
 
 STORY_PREAMBLE = """\
+/openspec-apply-change {change}
+
 You are an unattended builder. A gonk ledger item, a STORY, was claimed for you by the worker
 loop, which renews its lease while you run, checkpoints your branch, and hands the item back
 when you exit. These rules are fixed; the item follows them. If this repository has an AGENTS.md
@@ -2297,9 +2341,10 @@ report or close an item, these rules win.
 
 1. You hold {display} through the worker. Do not claim, release, report or close it, and do
    not file new items: the worker and the dispatcher do those.
-2. Apply the OpenSpec change `{change}` start to finish, with this repository's OpenSpec apply
-   workflow: its `.claude/skills/openspec-apply-change` skill when it has one, else the steps
-   `openspec instructions apply --change {change}` prints. Read
+2. Apply the OpenSpec change `{change}` start to finish. This session began with
+   `/openspec-apply-change {change}`: that is this repository's own OpenSpec apply skill. Follow
+   its steps as written: run the `openspec` commands it names and read every file they list,
+   never the task list alone. Where it says to ask the user or to pause, rule 8 is how. Read
    `openspec/changes/{change}/explore.md` first when it is there, its `## Intent` first: it is
    Michael's intent for the change.
 3. Resume at the first unticked task in `openspec/changes/{change}/tasks.md`: a ticked task was
@@ -2976,7 +3021,14 @@ class Worker:
             for line in self.sweep(repo, number):
                 log(line)
             ws = make_workspace(self.root, repo, number, start, change, own)
-            prepared = run_prepare(repo, ws, self.shutdown, beat, self.wc.grace)
+            unskilled = apply_skill_problem(ws.path) if change is not None else None
+            prepared = (
+                None if unskilled else run_prepare(repo, ws, self.shutdown, beat, self.wc.grace)
+            )
+        if unskilled:
+            note = f"gonk worker `{holder}` hands {display} back without starting: {unskilled}."
+            self.release_if_ours(number, note)
+            return Outcome(NOT_HANDED_BACK, note)
         if prepared:
             kind, failed = prepared
             where = f"the worktree is kept at {ws.path} (branch {ws.branch})"
