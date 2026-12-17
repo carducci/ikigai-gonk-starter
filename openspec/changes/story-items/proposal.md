@@ -18,7 +18,7 @@ it reaches Michael as done.
   request ready or merge it.
 - While the agent runs, the worker checkpoints about once a minute: when HEAD or the count of
   ticked tasks moves it pushes the branch (never forced) and opens one draft pull request; when
-  nothing moves for `[story] stall` (default 30m) it stops the agent as stalled.
+  nothing moves for `[story] stall` (default 60m) it stops the agent as stalled.
 - After the agent ends, however it ended, the worker checks the change: `openspec validate --strict`,
   every task ticked, the configured build reporting `AGENT-BUILD-RESULT {"status":"pass"}`, and
   screenshots when UI paths changed. It hands the story back as done only when every check

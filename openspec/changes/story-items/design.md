@@ -32,7 +32,7 @@ repository's base, unless one is open for the branch already. The agent is told 
 ready and never to merge.
 
 ### Stalled is an ending of its own
-No movement of HEAD or the ticked count for `[story] stall` (default 30m) stops the agent like an
+No movement of HEAD or the ticked count for `[story] stall` (default 60m) stops the agent like an
 overrun does, but the ending is named `stalled`, so the hand-back says the agent was stuck rather
 than out of time. The overall budget is the loop's existing `budget`.
 
@@ -65,5 +65,5 @@ file per kind) both go by the kind.
 ## Risks
 - A refused checkpoint push leaves the branch behind the worktree; the worktree is kept, and the
   next run of the item pushes its HEAD before removing it.
-- The stall clock reads only HEAD and ticks: an agent that works for 30 minutes without a commit is
+- The stall clock reads only HEAD and ticks: an agent that works for 60 minutes without a commit is
   stopped. The preamble tells it to commit small and often.
