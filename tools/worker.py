@@ -78,6 +78,7 @@ import os
 import plistlib
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -1229,6 +1230,8 @@ class Check:
 def run_check(argv: list[str], cwd: Path, timeout: int, log_to: Path | None = None):
     """(exit status, combined output) of a check's command; 127 when it is not there, 124 when
     it ran past `timeout`. The output is appended to `log_to`, the item's log, when given."""
+    # Found as a shell finds it: on Windows a bare `openspec` never reaches `openspec.cmd`.
+    argv = [shutil.which(argv[0]) or argv[0], *argv[1:]]
     try:
         done = subprocess.run(
             argv, cwd=cwd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL
