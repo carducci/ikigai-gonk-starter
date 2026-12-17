@@ -1137,7 +1137,7 @@ class StoryWatch:
 
     def stalled(self) -> bool:
         now = self.clock()
-        if now - self.read_at >= self.every:
+        if now - self.read_at >= self.every or now - self.moved_at >= self.stall:
             self.read_at = now
             state = self.read()
             if state != self.state:
