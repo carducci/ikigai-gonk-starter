@@ -601,3 +601,34 @@ class TheCost(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ACheckFindsItsCommandAsAShellWould(unittest.TestCase):
+    """`openspec` on Windows is `openspec.cmd`, which a bare name given to CreateProcess never
+    finds: the first Windows story (mago#1751) failed `validate` with every task ticked and its
+    build green. A check resolves its command on PATH first, extensions included."""
+
+    def test_the_command_runs_by_the_path_which_found(self):
+        ran = []
+
+        def fake_run(argv, **kw):
+            ran.append(argv)
+            return SimpleNamespace(returncode=0, stdout="ok", stderr="")
+
+        found = r"C:\ProgramData\npm\openspec.CMD"
+        with (
+            mock.patch.object(worker.shutil, "which", return_value=found) as which,
+            mock.patch.object(worker.subprocess, "run", fake_run),
+        ):
+            code, out = worker.run_check(["openspec", "validate", CHANGE, "--strict"], Path("."), 5)
+        which.assert_called_once_with("openspec")
+        self.assertEqual((code, out), (0, "ok"))
+        self.assertEqual(ran, [[found, "validate", CHANGE, "--strict"]])
+
+    def test_a_command_that_is_nowhere_is_127_by_its_own_name(self):
+        with (
+            mock.patch.object(worker.shutil, "which", return_value=None),
+            mock.patch.object(worker.subprocess, "run", side_effect=FileNotFoundError("openspec")),
+        ):
+            code, out = worker.run_check(["openspec", "validate", CHANGE], Path("."), 5)
+        self.assertEqual((code, out), (127, "`openspec` is not on PATH"))
