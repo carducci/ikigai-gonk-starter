@@ -904,7 +904,7 @@ out with `without`:
     max_per_repo = 1                      # counts stories only: it runs beside the coders
 
     [story]
-    stall = "30m"                         # no new commit and no task ticked for this long: stop
+    stall = "60m"                         # no new commit and no task ticked for this long: stop
     check = "60s"                         # how often HEAD and tasks.md are read and checkpointed
     build = ["just", "gates"]             # must print AGENT-BUILD-RESULT {"status": "pass"}
     ui_globs = ["web/**", "faces/**"]     # changes here need a screenshot (default: none)

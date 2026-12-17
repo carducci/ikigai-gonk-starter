@@ -305,7 +305,7 @@ def load_usage(u, where: str, command: list[str]) -> dict:
 
 
 DEFAULT_STORY = {
-    "stall": "30m",
+    "stall": "60m",
     "check": "60s",
     "evidence": "openspec/changes/{change}/evidence/screenshots",
 }

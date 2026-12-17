@@ -121,7 +121,7 @@ class TheStoryTable(unittest.TestCase):
 
     def test_without_one_it_has_the_defaults(self):
         story = self.load(None)
-        self.assertEqual((story["stall"], story["check"]), (1800, 60))
+        self.assertEqual((story["stall"], story["check"]), (3600, 60))
         self.assertIsNone(story["build"])
         self.assertEqual(story["ui_globs"], [])
         self.assertEqual(story["evidence"], "openspec/changes/{change}/evidence/screenshots")
