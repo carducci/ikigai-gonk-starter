@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import sys
+import time
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -120,7 +121,7 @@ class TheStoryTable(unittest.TestCase):
 
     def test_without_one_it_has_the_defaults(self):
         story = self.load(None)
-        self.assertEqual((story["stall"], story["check"]), (1800, 60))
+        self.assertEqual((story["stall"], story["check"]), (3600, 60))
         self.assertIsNone(story["build"])
         self.assertEqual(story["ui_globs"], [])
         self.assertEqual(story["evidence"], "openspec/changes/{change}/evidence/screenshots")
@@ -315,10 +316,26 @@ class Supervision(unittest.TestCase):
         self.assertNotIn(BRANCH, self.s.rig.branches())
         self.assertEqual(self.creates(), [])
 
-    def test_a_refused_push_is_logged_and_never_forced(self):
+    def clone(self) -> Path:
         tree = self.s.rig.tmp / "clone"
         git("clone", "-q", str(self.s.rig.origin), str(tree))
         git("checkout", "-q", "-b", BRANCH, cwd=tree)
+        return tree
+
+    def watch(self, tree: Path, stall: int, every: int, clock=time.monotonic):
+        gh = worker.GitHub(self.s.rig.gh_argv, "acme/lib")
+        ws = SimpleNamespace(path=tree, branch=BRANCH)
+        return worker.StoryWatch(ws, CHANGE, gh, "main", stall, every, "t", "b", clock)
+
+    def test_a_commit_since_the_last_read_is_seen_before_a_stall_is_called(self):
+        watch = self.watch(tree := self.clone(), 60, 10, iter([0, 55, 60]).__next__)
+        watch.checkpoint_in_background = lambda state: None
+        self.assertFalse(watch.stalled())
+        git("commit", "-q", "--allow-empty", "-m", "Late", cwd=tree)
+        self.assertFalse(watch.stalled())
+
+    def test_a_refused_push_is_logged_and_never_forced(self):
+        tree = self.clone()
         (tree / "mine.txt").write_text("mine\n")
         git("add", "mine.txt", cwd=tree)
         git("commit", "-q", "-m", "Mine", cwd=tree)
@@ -327,9 +344,7 @@ class Supervision(unittest.TestCase):
         git("commit", "-q", "-m", "Theirs", cwd=self.s.seed)
         git("push", "-q", str(self.s.rig.origin), f"HEAD:refs/heads/{BRANCH}", cwd=self.s.seed)
         theirs = self.s.origin_head(BRANCH)
-        gh = worker.GitHub(self.s.rig.gh_argv, "acme/lib")
-        ws = SimpleNamespace(path=tree, branch=BRANCH)
-        watch = worker.StoryWatch(ws, CHANGE, gh, "main", 60, 1, "t", "b")
+        watch = self.watch(tree, 60, 1)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertFalse(watch.checkpoint())
         self.assertIn("refused the push", out.getvalue())

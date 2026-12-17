@@ -64,7 +64,7 @@ against the repository's base when the branch has none open.
 - **THEN** each change is pushed to `story/<id>` and exactly one draft pull request is opened
 
 ### Requirement: A stalled story is stopped
-When neither HEAD nor the ticked count moved for `[story] stall` (default 30m), the worker MUST stop
+When neither HEAD nor the ticked count moved for `[story] stall` (default 60m), the worker MUST stop
 the agent, and the run's ending MUST be `stalled`. The overall budget is the loop's `budget`.
 
 #### Scenario: A stalled agent is stopped

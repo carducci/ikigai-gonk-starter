@@ -79,7 +79,7 @@ preset = "claude"
 # builder loop selects on "story" with budget = "4h"; a small-items loop sets without = ["story"].
 # Under max_per_repo a story counts only against stories.
 # [story]
-# stall = "30m"           # no new commit and no task ticked for this long stops the agent
+# stall = "60m"           # no new commit and no task ticked for this long stops the agent
 # check = "60s"           # how often HEAD and tasks.md are read, and the branch checkpointed
 # build = ["just", "gates"]   # must print AGENT-BUILD-RESULT {"status": "pass"}; none: no ready
 # ui_globs = []           # changed paths that need a screenshot in evidence
