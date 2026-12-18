@@ -1930,6 +1930,19 @@ def unused_dropped_ref(source: Path, name: str) -> str:
     return ref
 
 
+def on_origin(tree: Path, branch: str) -> bool:
+    """Whether origin's `branch`, fetched now, already holds `tree`'s HEAD (equal or behind it).
+    A fetch that fails, or a branch origin lacks, answers False: the caller pushes as before."""
+    fetched = git(
+        "fetch", "--quiet", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
+        cwd=tree, timeout=PUSH_TIMEOUT,
+    )  # fmt: skip
+    if fetched.returncode != 0:
+        return False
+    held = git("merge-base", "--is-ancestor", "HEAD", f"refs/remotes/origin/{branch}", cwd=tree)
+    return held.returncode == 0
+
+
 def drop_own_trees(
     home: Path, number: int, push: bool = True, unchanged_since: float | None = None
 ) -> list[str]:
