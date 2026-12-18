@@ -13,7 +13,6 @@ from worker_support import git, worker
 
 
 class AKeptTreeBehindOriginIsRemoved(unittest.TestCase):
-    @unittest.expectedFailure  # carducci#2045: removed by the fix
     def test_the_next_run_starts_from_origin_when_origin_is_ahead_of_the_kept_tree(self):
         s = StoryRig(self)
         n = s.story()

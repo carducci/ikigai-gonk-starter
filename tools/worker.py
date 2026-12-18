@@ -1949,7 +1949,7 @@ def drop_own_trees(
     """Remove the worktrees an earlier run of item `number` kept under `home` (`item-<N>` and
     `item-<N>.<k>`), for a story about to start again. The caller holds the clone lock and the
     item's claim, so no agent is in one. A story's HEAD is pushed to its branch first, never
-    forced: a push origin refuses loses nothing there.
+    forced, unless origin's branch already holds it: a push origin refuses loses nothing there.
 
     With `push` False (an item continuing its PR's own branch) nothing is pushed: no agent of
     this run made a kept tree's commits, so they never reach the PR. Its commits origin lacks
@@ -1986,6 +1986,11 @@ def drop_own_trees(
                     f"never got, up to {commits[0]}. They were dropped from the branch, not "
                     f"pushed onto the pull request; the clone keeps them at {ref}."
                 )
+        elif on_origin(tree, branch):
+            # Someone pushed on top of it since (an answer's fixture, say): origin's branch
+            # already holds this HEAD, so there is nothing to push and nothing to lose, and the
+            # never-forced push would be refused as behind (carducci#2045, mago#1761).
+            log(f"story: origin's {branch} already holds {tree}'s HEAD; nothing to push")
         else:
             pushed = git(
                 "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}",
