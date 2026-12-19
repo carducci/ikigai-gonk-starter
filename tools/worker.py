@@ -1370,7 +1370,7 @@ def story_checks(ws, change: str, base: str, table: dict) -> list[Check]:
     build = story_build(table, change)
     if not build:
         checks.append(Check("build", "not configured", "([story] build names no command)"))
-    elif dirty := git("status", "--porcelain", cwd=ws.path).stdout.strip():
+    elif dirty := git("status", "--porcelain", "--untracked-files=all", cwd=ws.path).stdout.strip():
         first = dirty.splitlines()[0]
         checks.append(Check("build", "FAIL", f"the tree has uncommitted work ({first}); commit it"))
     else:
@@ -1966,7 +1966,7 @@ def drop_own_trees(
         if not (tree / ".git").is_file():
             continue
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=tree).stdout.strip()
-        status = git("status", "--porcelain", cwd=tree)  # `remove --force` would lose them
+        status = git("status", "--porcelain", "--untracked-files=all", cwd=tree) # `remove --force` would lose them
         if unchanged_since is None and (status.returncode or status.stdout.strip()):
             why = said(status) if status.returncode else "it has uncommitted changes"
             kept = f"the kept worktree {tree} (branch {branch}) is kept, nothing pushed or removed"
@@ -3548,7 +3548,7 @@ class Worker:
         for path in (ws.report.parent / "findings.jsonl", ws.path / "findings.jsonl"):
             if path.is_symlink():  # a committed link reads files the agent never wrote
                 continue
-            seen = git("status", "--porcelain", "--ignored", "--", path.name, cwd=path.parent)
+            seen = git("status", "--porcelain", "--untracked-files=all", "--ignored", "--", path.name, cwd=path.parent)
             if not seen.stdout:  # tracked and unchanged: the commit's text, not the agent's
                 continue
             try:
