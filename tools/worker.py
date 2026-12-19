@@ -3550,7 +3550,12 @@ class Worker:
             if path.is_symlink():  # a committed link reads files the agent never wrote
                 continue
             seen = git(
-                "status", "--porcelain", "--untracked-files=all", "--ignored", "--", path.name,
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--ignored",
+                "--",
+                path.name,
                 cwd=path.parent,
             )
             if not seen.stdout:  # tracked and unchanged: the commit's text, not the agent's
