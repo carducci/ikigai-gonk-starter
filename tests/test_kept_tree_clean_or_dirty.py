@@ -37,7 +37,6 @@ class AKeptTreeOnTheNextRun(unittest.TestCase):
         self.assertNotIn("git worktree add", outcome.summary, outcome.summary)
         self.assertIn(f"removed the kept worktree {tree}", said)
 
-    @unittest.expectedFailure
     def test_a_tree_with_uncommitted_changes_is_kept_and_the_hand_back_says_why(self):
         s, n = self.kept()
         tree = s.tree(n)

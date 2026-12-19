@@ -1966,6 +1966,11 @@ def drop_own_trees(
         if not (tree / ".git").is_file():
             continue
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=tree).stdout.strip()
+        status = git("status", "--porcelain", cwd=tree)  # `remove --force` would lose them
+        if unchanged_since is None and (status.returncode or status.stdout.strip()):
+            why = said(status) if status.returncode else "it has uncommitted changes"
+            kept = f"the kept worktree {tree} (branch {branch}) is kept, nothing pushed or removed"
+            raise StepFailed(f"{kept}: {why}")
         if branch == "HEAD":  # detached: keep the tree unless a ref already holds its commit
             head = git("rev-parse", "HEAD", cwd=tree).stdout.strip()
             if not git("for-each-ref", "--contains", head, cwd=home / ".source").stdout.strip():
