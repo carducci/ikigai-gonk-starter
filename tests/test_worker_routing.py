@@ -132,6 +132,13 @@ class TheDispatch(unittest.TestCase):
         self.ledger.items[n]["labels"] = sorted(["worker:other", "worker:w1", "repo:lib"])
         self.assertIn("does not name worker:w1", self.skips(n))
 
+    def test_a_loop_that_takes_no_reviews_refuses_a_dispatch_for_one(self):
+        n = self.ledger.file("Reviewed clean", ["worker:w1", "repo:lib"])
+        self.ledger.dispatch(n, labels=["worker:w1", "repo:lib", "review"])
+        self.assertIn("is for a review", self.skips(n))
+        reviewer = ["worker:w1", "review"]
+        self.assertIsNone(worker.dispatch_problem(self.ledger.items[n], [DISPATCHER], reviewer))
+
     def test_the_newest_dispatch_decides(self):
         # Dispatched here, then re-dispatched elsewhere by the router: the older one is spent.
         n = self.ledger.file("Moved", ["worker:w1", "repo:lib"])

@@ -121,7 +121,7 @@ class AReviewsVerdictLine(unittest.TestCase):
         labels = ["worker:w1", "repo:lib", "review"]
         n = self.ledger.file("Review round 1", labels, body="Review it.")
         self.rig.agent_flags = ["--no-pr", "--report", report]
-        self.rig.configure()
+        self.rig.configure(labels='["worker:w1", "review"]')
         return n, self.rig.worker(self.ledger).run_once()
 
     URL = "https://github.com/acme/lib/pull/7"
