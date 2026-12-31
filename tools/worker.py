@@ -723,7 +723,9 @@ def dispatch_problem(item: dict, routers: list[str], labels: list[str]) -> str |
     label, and its digest must match the title and body the item has now. A label added after
     that dispatch, a dispatch from anyone else, or an edit since, does not route the item here.
     The `story` and `change:<id>` labels the item carries must be named too: the dispatch pins
-    the change a story applies, so a swapped `change:` label routes nothing.
+    the change a story applies, so a swapped `change:` label routes nothing. A dispatch that names
+    `review` is for a loop that selects `review`: a coder on the reviewer's model has every label
+    it names, and ran clean reviews again.
     """
     dispatches = [
         c
