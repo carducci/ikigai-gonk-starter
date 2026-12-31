@@ -746,6 +746,8 @@ def dispatch_problem(item: dict, routers: list[str], labels: list[str]) -> str |
             f"its newest dispatch, by {by}, does not name {', '.join(missing)}: a label added "
             "since a router's dispatch routes nothing"
         )
+    if "review" in named and "review" not in labels:
+        return f"its newest dispatch, by {by}, is for a review, and this loop does not take reviews"
     if digest is None:
         return f"its newest dispatch, by {by}, pins no brief (no `brief: sha256:` line)"
     if digest != gonk.brief_digest(item.get("title"), item.get("body")):
