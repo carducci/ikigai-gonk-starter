@@ -1094,15 +1094,35 @@ def tasks_path(tree: Path, change: str) -> Path:
     return tree / "openspec" / "changes" / change / "tasks.md"
 
 
+def archived_change(tree: Path, change: str) -> tuple[str | None, list[str]]:
+    """Where HEAD holds `change`: (its live folder `openspec/changes/<change>`, []); else (the
+    one archived folder `openspec/changes/archive/<date>-<change>`, []) as `openspec archive`
+    leaves it; else (None, every archived match), empty when it is nowhere, several when
+    ambiguous."""
+    live = f"openspec/changes/{change}"
+    held = git("ls-tree", "-r", "--name-only", "-z", "HEAD", "--", "openspec/changes", cwd=tree)
+    names = [p for p in held.stdout.split("\0") if p]
+    if any(p.startswith(live + "/") for p in names):
+        return live, []
+    prefix = "openspec/changes/archive/"
+    folders = {prefix + p[len(prefix) :].split("/", 1)[0] for p in names if p.startswith(prefix)}
+    dated = re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}-{re.escape(change)}")
+    found = sorted(f for f in folders if dated.fullmatch(f[len(prefix) :]))
+    return (found[0], []) if len(found) == 1 else (None, found)
+
+
 def count_tasks(text: str) -> tuple[int, int]:
     """(ticked, open) task boxes in a change's tasks.md."""
     return len(TICKED_TASK.findall(text)), len(OPEN_TASK.findall(text))
 
 
-def committed_tasks(tree: Path, change: str) -> tuple[int, int] | None:
+def committed_tasks(tree: Path, change: str, folder: str | None = None) -> tuple[int, int] | None:
     """`count_tasks` of tasks.md as HEAD holds it, not as the working tree has it: a tick the
-    agent never committed is not on the pull request. None when it cannot be read."""
+    agent never committed is not on the pull request. `folder` is where the change is
+    (`archived_change`), its live folder by default. None when it cannot be read."""
     where = tasks_path(tree, change).relative_to(tree).as_posix()
+    if folder:
+        where = f"{folder}/tasks.md"
     done = git("show", f"HEAD:{where}", cwd=tree)
     return count_tasks(done.stdout) if done.returncode == 0 else None
 
@@ -1482,30 +1502,95 @@ def cost_line(usage: dict | None, took: str) -> str:
     return "Cost: " + "; ".join(parts) + "."
 
 
+def base_failure(tree: Path, base: str, spec: str, argv: list[str], log_to) -> set[str] | None:
+    """The lines `argv` fails with on the base's copy of `spec`; None when the base has no such
+    spec or passes it (so nothing is excused)."""
+    for ref in (base, f"origin/{base}"):
+        held = git("show", f"{ref}:{spec}", cwd=tree)
+        if held.returncode == 0:
+            break
+    else:
+        return None
+    with tempfile.TemporaryDirectory() as scratch:
+        target = Path(scratch) / spec
+        target.parent.mkdir(parents=True)
+        target.write_text(held.stdout, encoding="utf-8")
+        code, out = run_check(argv, Path(scratch), VALIDATE_TIMEOUT, log_to)
+    return set(out.splitlines()) if code else None
+
+
+def validate_check(
+    tree: Path, change: str, folder: str, archived: bool, log_to, base: str = "main"
+) -> Check:
+    """The `validate` check. A live change is `openspec validate <change> --strict`. An archived
+    one is gone from `openspec/changes/`, so each capability under its `specs/` is validated as
+    a spec (`--type spec --strict`): the specs the archive changed, not requirements the pull
+    request never touched, which main may already fail under `validate --specs --strict`. A
+    capability the archive retired is no longer in HEAD and is not validated; one that fails
+    passes only when every line of its failure is one the base's copy fails with too."""
+    if not archived:
+        argv = ["openspec", "validate", change, "--strict"]
+        code, out = run_check(argv, tree, VALIDATE_TIMEOUT, log_to)
+        detail = f"`{' '.join(argv)}` exited {code}"
+        detail += f": {last_line(out)}" if code and last_line(out) else ""
+        return Check("validate", "pass" if code == 0 else "FAIL", detail)
+    held = git("ls-tree", "-d", "--name-only", "-z", "HEAD", f"{folder}/specs/", cwd=tree)
+    caps = sorted(Path(p).name for p in held.stdout.split("\0") if p)
+    said = f"change archived at {folder}"
+    if not caps:
+        return Check("validate", "pass", f"{said}; it changed no specs, so no command ran")
+    ran = []
+    for cap in caps:
+        spec = f"openspec/specs/{cap}/spec.md"
+        if git("cat-file", "-e", f"HEAD:{spec}", cwd=tree).returncode:
+            ran.append(f"`{cap}` retired by the archive, so not validated")
+            continue
+        argv = ["openspec", "validate", cap, "--type", "spec", "--strict"]
+        code, out = run_check(argv, tree, VALIDATE_TIMEOUT, log_to)
+        ran.append(f"`{' '.join(argv)}` exited {code}")
+        if code:
+            known = base_failure(tree, base, spec, argv, log_to)
+            fresh = [ln for ln in out.splitlines() if ln.strip() and ln not in (known or ())]
+            if known is not None and not fresh:
+                ran[-1] += f" with only what {base} already fails"
+                continue
+            tail = f": {last_line(out)}" if last_line(out) else ""
+            return Check("validate", "FAIL", f"{said}; {'; '.join(ran)}{tail}")
+    return Check("validate", "pass", f"{said}; {'; '.join(ran)}")
+
+
 def story_checks(ws, change: str, base: str, table: dict) -> list[Check]:
     """A story's checks, run by the worker in its worktree after the agent (worker/README.md,
     "Stories"): the change validates, every task is ticked, the build passes, and UI work has
     its screenshots."""
     log_to = getattr(ws, "log", None)
     checks = []
-    code, out = run_check(
-        ["openspec", "validate", change, "--strict"], ws.path, VALIDATE_TIMEOUT, log_to
-    )
-    ran = f"`openspec validate {change} --strict` exited {code}"
-    detail = ran + (f": {last_line(out)}" if code and last_line(out) else "")
-    checks.append(Check("validate", "pass" if code == 0 else "FAIL", detail))
-
-    counted = committed_tasks(ws.path, change)
-    where = f"openspec/changes/{change}/tasks.md"
-    if counted is None:
-        checks.append(Check("tasks", "FAIL", f"{where} could not be read"))
-    elif counted[1]:
-        total = counted[0] + counted[1]
-        checks.append(Check("tasks", "FAIL", f"{counted[1]} of {total} tasks unticked in {where}"))
-    elif not counted[0]:
-        checks.append(Check("tasks", "FAIL", f"{where} has no task boxes"))
+    folder, several = archived_change(ws.path, change)
+    if folder is None:
+        looked = f"openspec/changes/{change}/ and openspec/changes/archive/*-{change}/"
+        if several:
+            why = f"{len(several)} archived folders match: {', '.join(several)}"
+        else:
+            why = "neither is in HEAD"
+        checks.append(Check("validate", "FAIL", f"looked for {looked}: {why}"))
+        detail = f"tasks.md could not be read; looked for {looked}: {why}"
+        checks.append(Check("tasks", "FAIL", detail))
     else:
-        checks.append(Check("tasks", "pass", f"all {counted[0]} tasks ticked"))
+        archived = "/archive/" in folder
+        checks.append(validate_check(ws.path, change, folder, archived, log_to, base))
+        counted = committed_tasks(ws.path, change, folder)
+        where = f"{folder}/tasks.md"
+        if counted is None:
+            checks.append(Check("tasks", "FAIL", f"{where} could not be read"))
+        elif counted[1]:
+            total = counted[0] + counted[1]
+            detail = f"{counted[1]} of {total} tasks unticked in {where}"
+            checks.append(Check("tasks", "FAIL", detail))
+        elif not counted[0]:
+            checks.append(Check("tasks", "FAIL", f"{where} has no task boxes"))
+        else:
+            note = f" (change archived; read from {where})" if archived else ""
+            checks.append(Check("tasks", "pass", f"all {counted[0]} tasks ticked{note}"))
 
     build = story_build(table, change)
     if not build:

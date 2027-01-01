@@ -15,6 +15,14 @@ from pathlib import Path
 
 def main() -> int:
     argv = sys.argv[1:]
+    if len(argv) == 5 and argv[0] == "validate" and argv[2:] == ["--type", "spec", "--strict"]:
+        # A capability is valid when the tree has its spec, unless FAKE_OPENSPEC=fail-spec.
+        spec = Path("openspec") / "specs" / argv[1] / "spec.md"
+        if spec.is_file() and os.environ.get("FAKE_OPENSPEC") != "fail-spec":
+            print(f"Specification '{argv[1]}' is valid")
+            return 0
+        print(f"Specification '{argv[1]}' has issues")
+        return 1
     if len(argv) != 3 or argv[0] != "validate" or argv[2] != "--strict":
         print(f"fake openspec: not a call the worker makes: {argv}", file=sys.stderr)
         return 2
