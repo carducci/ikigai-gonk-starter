@@ -1185,7 +1185,7 @@ class StoryWatch:
         branch, (head, ticked), at = self.ws.branch, self.read(self.ref), self.read()[0]
         if at != head == self.pushed:
             log(f"story {self.change}: at {at[:12]}, off {branch}, which has nothing new to push")
-            if self.pushes:  # the branch is on origin; its draft may not be
+            if self.pushes or self.on_origin():  # the branch is on origin; its draft may not be
                 self.ensure_pr()
             return True
         done = git(
@@ -1203,6 +1203,14 @@ class StoryWatch:
         log(f"story {self.change}: checkpoint {head[:12]}, {ticked} tasks ticked, on {branch}")
         self.ensure_pr()
         return True
+
+    def on_origin(self) -> bool:
+        """Whether origin holds the story's branch: a run that resumed it pushed nothing itself."""
+        done = git(
+            "ls-remote", "--exit-code", "--heads", "origin", self.ref,
+            cwd=self.ws.path, timeout=PUSH_TIMEOUT,
+        )  # fmt: skip
+        return done.returncode == 0
 
     def ensure_pr(self) -> None:
         if self.pr:
