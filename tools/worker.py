@@ -1963,7 +1963,7 @@ def make_workspace(
                 "move it aside, and the next item clones afresh"
             )
         if story is not None:
-            drop_own_trees(home, number)
+            dropped = drop_own_trees(home, number)
         elif own:
             dropped = drop_own_trees(home, number, push=False)
     must(git("fetch", "--prune", "--quiet", "origin", cwd=source), "git fetch")
@@ -2066,6 +2066,33 @@ def on_origin(tree: Path, branch: str) -> bool:
     return held.returncode == 0
 
 
+def keep_diverged(source: Path, tree: Path, branch: str) -> str:
+    """A kept tree whose branch and origin's each hold commits the other lacks can never be pushed,
+    and kept it would stop every later run at `git worktree add`. Its commits go on a local ref, as
+    for an item's own branch, and the line for the hand-back is returned. Empty, and nothing is
+    written, when origin has not moved apart from it or its commits could not be kept."""
+    theirs = f"refs/remotes/origin/{branch}"
+    if git("merge-base", "--is-ancestor", theirs, "HEAD", cwd=tree).returncode != 1:
+        return ""
+    unpushed = git("rev-list", "HEAD", "--not", "--remotes=origin", cwd=tree)
+    commits = unpushed.stdout.split()
+    if unpushed.returncode:
+        return ""
+    if not commits:  # origin holds them all, on other branches: nothing to keep, the tree goes
+        return (
+            f"- An earlier run's kept worktree {tree} had diverged from origin's {branch}; origin "
+            "holds all its commits on other branches. The story started from origin's branch."
+        )
+    ref = unused_dropped_ref(source, tree.name)
+    if git("update-ref", ref, commits[0], cwd=source).returncode:
+        return ""
+    return (
+        f"- An earlier run's kept worktree {tree} had {len(commits)} commit(s) on {branch} that "
+        f"origin never got, up to {commits[0]}, and origin's {branch} has moved on without them. "
+        f"The story started from origin's branch; the clone keeps them at {ref}."
+    )
+
+
 def drop_own_trees(
     home: Path, number: int, push: bool = True, unchanged_since: float | None = None
 ) -> list[str]:
@@ -2125,7 +2152,9 @@ def drop_own_trees(
                 "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}",
                 cwd=tree, timeout=PUSH_TIMEOUT,
             )  # fmt: skip
-            if pushed.returncode != 0:
+            if pushed.returncode != 0 and (line := keep_diverged(home / ".source", tree, branch)):
+                dropped.append(line)
+            elif pushed.returncode != 0:
                 log(
                     f"story: could not push {tree}'s HEAD to {branch}: {said(pushed)}; the "
                     "tree and its branch are kept, so its commits stay on a ref"
@@ -3116,6 +3145,7 @@ class Worker:
             return vetted
         item = vetted
         beat = Heartbeat(self.ledger, number, holder, self.wc.lease, self.wc.renew_every)
+        self.dropped_lines = []
         try:
             beat.start()
             outcome = self.work_claimed(item, repo, beat)
@@ -3123,6 +3153,7 @@ class Worker:
             beat.stop()
             what = str(e) if isinstance(e, StepFailed) else f"{type(e).__name__}: {e}"
             note = f"gonk worker `{holder}` failed on {display} and hands it back: {what}"
+            note += "".join(f"\n{line}" for line in self.dropped_lines)  # dropped commits, named
             self.release_if_ours(number, note)
             outcome = Outcome(ERROR, note, number)
         finally:
@@ -3171,6 +3202,7 @@ class Worker:
             for line in self.sweep(repo, number):
                 log(line)
             ws = make_workspace(self.root, repo, number, start, change, own)
+            self.dropped_lines = list(ws.dropped)
             unskilled = apply_skill_problem(ws.path) if change is not None else None
             prepared = (
                 None if unskilled else run_prepare(repo, ws, self.shutdown, beat, self.wc.grace)
@@ -3543,6 +3575,7 @@ class Worker:
             lines.append(f"- the pull requests could not be listed: {pr_err}")
         if not prs and not pr_err:
             lines.append("- no pull request: nothing was pushed")
+        lines += ws.dropped
         lines += refused_lines(refused)
         if report := self.report_lines(ws)[:40]:  # a `Question for Dax:` comes first
             lines += ["", "The agent's report:", *report]
