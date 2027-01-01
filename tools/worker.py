@@ -1115,7 +1115,10 @@ class StoryWatch:
     number of ticked tasks. When either has moved it CHECKPOINTS: pushes the branch to origin,
     never forced (a refused push is logged, and the run goes on), and opens one draft pull
     request against the base when the branch has none open. `stalled` answers True once neither
-    has moved for `stall` seconds, and `Worker.watch` stops the agent."""
+    has moved for `stall` seconds, and `Worker.watch` stops the agent.
+
+    What it pushes is the story's branch, not HEAD: a commit made off the branch (a fault planted
+    on a detached HEAD, a rebase half done) is work, so no stall, but never the pull request's."""
 
     def __init__(
         self,
@@ -1136,6 +1139,9 @@ class StoryWatch:
         self.running: threading.Thread | None = None
         self.pushes = self.refused = 0
         self.state = self.start = self.read()
+        self.ref = f"refs/heads/{ws.branch}"
+        # the branch's tip when it was last pushed, or at first
+        self.pushed = self.read(self.ref)[0]
         self.moved_at = self.read_at = clock()
 
     def read(self, at: str = "HEAD") -> tuple[str, int | None]:
@@ -1174,11 +1180,14 @@ class StoryWatch:
         self.checkpoint()
 
     def checkpoint(self) -> bool:
-        """Push HEAD to the story's branch, never forced, then make sure a draft pull request is
-        open for it. False when origin refused the push."""
-        branch, (head, ticked) = self.ws.branch, self.read()
+        """Push the story's branch, never forced, then make sure a draft pull request is open for
+        it. False when origin refused the push."""
+        branch, (head, ticked), at = self.ws.branch, self.read(self.ref), self.read()[0]
+        if at != head == self.pushed:
+            log(f"story {self.change}: at {at[:12]}, off {branch}, which has nothing new to push")
+            return True
         done = git(
-            "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}",
+            "push", "--quiet", "origin", f"{self.ref}:{self.ref}",
             cwd=self.ws.path, timeout=PUSH_TIMEOUT,
         )  # fmt: skip
         if done.returncode != 0:
@@ -1188,7 +1197,7 @@ class StoryWatch:
                 f"is never forced: {said(done) or f'exit {done.returncode}'}; going on"
             )
             return False
-        self.pushes += 1
+        self.pushes, self.pushed = self.pushes + 1, head
         log(f"story {self.change}: checkpoint {head[:12]}, {ticked} tasks ticked, on {branch}")
         self.ensure_pr()
         return True
