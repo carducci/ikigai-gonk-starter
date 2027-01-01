@@ -1099,11 +1099,11 @@ def count_tasks(text: str) -> tuple[int, int]:
     return len(TICKED_TASK.findall(text)), len(OPEN_TASK.findall(text))
 
 
-def committed_tasks(tree: Path, change: str) -> tuple[int, int] | None:
-    """`count_tasks` of tasks.md as HEAD holds it, not as the working tree has it: a tick the
+def committed_tasks(tree: Path, change: str, at: str = "HEAD") -> tuple[int, int] | None:
+    """`count_tasks` of tasks.md as commit `at` holds it, not as the working tree has it: a tick the
     agent never committed is not on the pull request. None when it cannot be read."""
     where = tasks_path(tree, change).relative_to(tree).as_posix()
-    done = git("show", f"HEAD:{where}", cwd=tree)
+    done = git("show", f"{at}:{where}", cwd=tree)
     return count_tasks(done.stdout) if done.returncode == 0 else None
 
 
@@ -1138,9 +1138,9 @@ class StoryWatch:
         self.state = self.start = self.read()
         self.moved_at = self.read_at = clock()
 
-    def read(self) -> tuple[str, int | None]:
-        head = git("rev-parse", "HEAD", cwd=self.ws.path).stdout.strip()
-        counted = committed_tasks(self.ws.path, self.change)
+    def read(self, at: str = "HEAD") -> tuple[str, int | None]:
+        head = git("rev-parse", "--verify", "--quiet", at, cwd=self.ws.path).stdout.strip()
+        counted = committed_tasks(self.ws.path, self.change, at)
         return head, counted[0] if counted else None
 
     def stalled(self) -> bool:
@@ -1150,16 +1150,16 @@ class StoryWatch:
             state = self.read()
             if state != self.state:
                 self.state, self.moved_at = state, now
-                self.checkpoint_in_background(state)
+                self.checkpoint_in_background()
         return now - self.moved_at >= self.stall
 
-    def checkpoint_in_background(self, state: tuple[str, int | None]) -> None:
+    def checkpoint_in_background(self) -> None:
         """Checkpoint on a thread of its own, so a push that hangs never holds `Worker.watch`
         from its overrun, lost-claim and shutdown checks. One at a time: a move seen while one
         runs is pushed by the next, or by `last_checkpoint`."""
         if self.running is not None and self.running.is_alive():
             return
-        self.running = threading.Thread(target=self.checkpoint, args=(state,), daemon=True)
+        self.running = threading.Thread(target=self.checkpoint, daemon=True)
         self.running.start()
 
     def last_checkpoint(self) -> None:
@@ -1173,10 +1173,10 @@ class StoryWatch:
             return
         self.checkpoint()
 
-    def checkpoint(self, state: tuple[str, int | None] | None = None) -> bool:
+    def checkpoint(self) -> bool:
         """Push HEAD to the story's branch, never forced, then make sure a draft pull request is
         open for it. False when origin refused the push."""
-        branch, (head, ticked) = self.ws.branch, state or self.state
+        branch, (head, ticked) = self.ws.branch, self.read()
         done = git(
             "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}",
             cwd=self.ws.path, timeout=PUSH_TIMEOUT,
