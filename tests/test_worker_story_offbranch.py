@@ -55,6 +55,27 @@ class OffTheBranch(unittest.TestCase):
         self.assertIn(BRANCH, self.s.rig.branches())
         self.assertEqual(len(self.open_prs()), 1, "the pushed branch has no draft pull request")
 
+    def test_a_resumed_branch_without_its_draft_gets_one_while_head_is_off_it(self):
+        # An earlier run pushed the branch, and its draft was never opened. This run resumes
+        # it, as make_workspace does (from origin's story/<id>), and its agent plants a fault on
+        # a detached HEAD and ends there. HEAD moved, and the branch is on origin with none
+        # open, so the spec's MUST holds as above: one draft pull request. This run pushed
+        # nothing itself, which is not the same as the branch not being on origin.
+        earlier = self.s.rig.tmp / "earlier"
+        git("clone", "-q", str(self.s.rig.origin), str(earlier))
+        git("checkout", "-q", "-b", BRANCH, cwd=earlier)
+        git("commit", "-q", "--allow-empty", "-m", "An earlier run's work", cwd=earlier)
+        git("push", "-q", "origin", BRANCH, cwd=earlier)
+        tree = self.s.rig.tmp / "clone"
+        git("clone", "-q", str(self.s.rig.origin), str(tree))
+        git("checkout", "-q", "--no-track", "-B", BRANCH, f"origin/{BRANCH}", cwd=tree)
+        watch = self.watch(tree)
+        git("checkout", "-q", "--detach", cwd=tree)
+        git("commit", "-q", "--allow-empty", "-m", "Planted fault, not for merge", cwd=tree)
+        with contextlib.redirect_stdout(io.StringIO()):
+            watch.last_checkpoint()  # after the agent, however it ended
+        self.assertEqual(len(self.open_prs()), 1, "the resumed branch has no draft pull request")
+
 
 if __name__ == "__main__":
     unittest.main()
