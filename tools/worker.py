@@ -1502,11 +1502,32 @@ def cost_line(usage: dict | None, took: str) -> str:
     return "Cost: " + "; ".join(parts) + "."
 
 
-def validate_check(tree: Path, change: str, folder: str, archived: bool, log_to) -> Check:
+def base_failure(tree: Path, base: str, spec: str, argv: list[str], log_to) -> set[str] | None:
+    """The lines `argv` fails with on the base's copy of `spec`; None when the base has no such
+    spec or passes it (so nothing is excused)."""
+    for ref in (base, f"origin/{base}"):
+        held = git("show", f"{ref}:{spec}", cwd=tree)
+        if held.returncode == 0:
+            break
+    else:
+        return None
+    with tempfile.TemporaryDirectory() as scratch:
+        target = Path(scratch) / spec
+        target.parent.mkdir(parents=True)
+        target.write_text(held.stdout, encoding="utf-8")
+        code, out = run_check(argv, Path(scratch), VALIDATE_TIMEOUT, log_to)
+    return set(out.splitlines()) if code else None
+
+
+def validate_check(
+    tree: Path, change: str, folder: str, archived: bool, log_to, base: str = "main"
+) -> Check:
     """The `validate` check. A live change is `openspec validate <change> --strict`. An archived
     one is gone from `openspec/changes/`, so each capability under its `specs/` is validated as
     a spec (`--type spec --strict`): the specs the archive changed, not requirements the pull
-    request never touched, which main may already fail under `validate --specs --strict`."""
+    request never touched, which main may already fail under `validate --specs --strict`. A
+    capability the archive retired is no longer in HEAD and is not validated; one that fails
+    passes only when every line of its failure is one the base's copy fails with too."""
     if not archived:
         argv = ["openspec", "validate", change, "--strict"]
         code, out = run_check(argv, tree, VALIDATE_TIMEOUT, log_to)
@@ -1520,10 +1541,19 @@ def validate_check(tree: Path, change: str, folder: str, archived: bool, log_to)
         return Check("validate", "pass", f"{said}; it changed no specs, so no command ran")
     ran = []
     for cap in caps:
+        spec = f"openspec/specs/{cap}/spec.md"
+        if git("cat-file", "-e", f"HEAD:{spec}", cwd=tree).returncode:
+            ran.append(f"`{cap}` retired by the archive, so not validated")
+            continue
         argv = ["openspec", "validate", cap, "--type", "spec", "--strict"]
         code, out = run_check(argv, tree, VALIDATE_TIMEOUT, log_to)
         ran.append(f"`{' '.join(argv)}` exited {code}")
         if code:
+            known = base_failure(tree, base, spec, argv, log_to)
+            fresh = [ln for ln in out.splitlines() if ln.strip() and ln not in (known or ())]
+            if known is not None and not fresh:
+                ran[-1] += f" with only what {base} already fails"
+                continue
             tail = f": {last_line(out)}" if last_line(out) else ""
             return Check("validate", "FAIL", f"{said}; {'; '.join(ran)}{tail}")
     return Check("validate", "pass", f"{said}; {'; '.join(ran)}")
@@ -1547,7 +1577,7 @@ def story_checks(ws, change: str, base: str, table: dict) -> list[Check]:
         checks.append(Check("tasks", "FAIL", detail))
     else:
         archived = "/archive/" in folder
-        checks.append(validate_check(ws.path, change, folder, archived, log_to))
+        checks.append(validate_check(ws.path, change, folder, archived, log_to, base))
         counted = committed_tasks(ws.path, change, folder)
         where = f"{folder}/tasks.md"
         if counted is None:

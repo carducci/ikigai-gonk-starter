@@ -20,6 +20,7 @@ class ArchivedChange(unittest.TestCase):
         self.s = StoryRig(self)
         self.tree = self.s.rig.tmp / "clone"
         git("clone", "-q", str(self.s.rig.origin), str(self.tree))
+        git("switch", "-q", "-c", BRANCH, cwd=self.tree)  # the story's commits, not main's
         self.ws = SimpleNamespace(path=self.tree, branch=BRANCH)
 
     def commit(self, message: str = "Work") -> None:
