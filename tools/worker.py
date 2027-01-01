@@ -798,7 +798,8 @@ def edited_dispatch(
 
     Addressed to this worker means what `dispatch_problem` checks first: a dispatch by a router
     that names every label this worker selects on and the item's `repo:` label, and pins a
-    digest, and is not for a review when this loop does not select `review`. Anything less was never sent here, so it stays a silent skip: a hand-back would let
+    digest, and is not for a review when this loop does not select `review`. Anything less was
+    never sent here, so it stays a silent skip: a hand-back would let
     anyone who can edit an item make every loop comment on it. Once per dispatch: the item
     waiting for its dispatcher (the ledger's `awaiting` state, or the `Evidence:` prefix on a
     ledger without it) is handed back, and a dispatch the worker has already handed back
