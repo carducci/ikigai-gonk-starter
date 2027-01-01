@@ -1213,7 +1213,7 @@ class StoryWatch:
 BUILD_RESULT = re.compile(r"^AGENT-BUILD-RESULT[ \t]+(.*?)[ \t]*$", re.MULTILINE)
 # A build that waits for something one build at a time may hold says so in a line, and its next line
 # comes once it has it. That wait is not the build's own time: it has a limit of its own.
-BUILD_WAITS = re.compile(r"\bwaiting for it\b")
+BUILD_WAITS = re.compile(r"\b(?:is in use|holds .+); waiting for it\b")
 BUILD_TIMEOUT = 3600
 BUILD_WAIT_LIMIT = (
     2 * 3600 + 600

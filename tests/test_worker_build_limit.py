@@ -66,6 +66,10 @@ class TheLimit(unittest.TestCase):
         code = f"print('''{WAIT}''')\ntime.sleep(3)\nprint('tests')\nprint('''{RESULT % 'pass'}''')"
         self.assertEqual(self.check(code).result, "pass")
 
+    def test_a_wait_for_another_run_of_its_item_is_one_too(self):
+        said = r"another run of mago-7 holds C:\gonk-build\mago-7; waiting for it to end"
+        self.assertTrue(worker.BUILD_WAITS.search(said))
+
     def test_its_own_time_is_counted_again_once_it_has_its_turn(self):
         code = f"print('''{WAIT}''')\ntime.sleep(1)\nprint('tests')\ntime.sleep(60)"
         self.assertEqual(self.check(code).result, "TIMED OUT")

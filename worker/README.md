@@ -963,8 +963,8 @@ line `AGENT-BUILD-RESULT {json}` whose `status` is `"pass"`; with no `build` con
 `- build: not configured`, which does not pass. A build that runs past an hour is stopped with every
 process it started. It is then read by its own `AGENT-BUILD-RESULT` line if it had printed one;
 otherwise the line is `- build: TIMED OUT`, which does not pass and says nothing of the work. Time
-spent waiting for its turn is not counted: from a line that says `waiting for it` to the next line
-the build prints, for up to two hours and ten minutes in all. The screenshots check looks at the files the branch
+spent waiting for its turn is not counted: from a line that says `… is in use; waiting for it` or
+`… holds …; waiting for it` to the next line the build prints, for up to two hours and ten minutes in all. The screenshots check looks at the files the branch
 changed since the base: when one matches a `ui_globs` pattern (`fnmatch`, where `*` crosses
 directories), the evidence directory must hold at least one PNG.
 

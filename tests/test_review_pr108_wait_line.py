@@ -1,7 +1,8 @@
 """Review of PR #108 (ledger item 2212), round 2: only a wait for the build's turn at the shared
-test stack is not counted against its hour. `BUILD_WAITS` matches `waiting for it` anywhere in the last
-line, so a line from any tool the build runs that says so (a database coming up, the agent's own
-tests) stops the build's clock, and a build that hangs there runs on to the wait limit instead."""
+test stack is not counted against its hour. `BUILD_WAITS` matches `waiting for it` anywhere in the
+last line, so a line from any tool the build runs that says so (a database coming up, the agent's
+own tests) stops the build's clock, and a build that hangs there runs on to the wait limit
+instead."""
 
 from __future__ import annotations
 
