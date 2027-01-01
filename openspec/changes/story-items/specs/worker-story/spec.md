@@ -24,7 +24,9 @@ an id of another shape.
 ### Requirement: A story resumes its branch
 A story MUST run in a worktree on the branch `story/<id>`. When origin has that branch the worktree
 MUST start from it; otherwise from `origin/<base>`. The worker MUST first remove the item's own kept
-worktrees, after a push of their HEAD that is never forced.
+worktrees, after a push of their HEAD that is never forced. When origin refuses that push because its
+branch has moved apart from the worktree's, the worker MUST keep the worktree's commits on a local ref
+of the clone, name them in the hand-back, and start the story from origin's branch.
 
 #### Scenario: Resuming a story
 - **WHEN** origin has `story/add-widget` with one of its tasks ticked
