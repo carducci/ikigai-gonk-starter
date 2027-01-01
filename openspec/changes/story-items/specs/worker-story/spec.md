@@ -73,7 +73,7 @@ the agent, and the run's ending MUST be `stalled`. The overall budget is the loo
 
 ### Requirement: A story is checked after its agent ends
 After a story's agent ends, however it ended, the worker MUST push a last checkpoint and write one
-`- <check>: pass|FAIL <detail>` line per check: `openspec validate <id> --strict` exits 0; no
+`- <check>: pass|FAIL|TIMED OUT <detail>` line per check: `openspec validate <id> --strict` exits 0; no
 `- [ ]` is left in `tasks.md`; the `[story] build` command exits 0 and prints `AGENT-BUILD-RESULT
 {json}` with `status` `pass` (unconfigured, it is `not configured` and does not pass); and when a
 `[story] ui_globs` path changed, the evidence directory holds a PNG.
@@ -81,6 +81,17 @@ After a story's agent ends, however it ended, the worker MUST push a last checkp
 #### Scenario: A check fails
 - **WHEN** the build reports `"status":"fail"`
 - **THEN** the hand-back has a `- build: FAIL` line
+
+### Requirement: A build stopped at its limit is judged by what it printed
+A build that runs past an hour of its own time MUST be stopped with every process in its process
+group. It is then judged by the `AGENT-BUILD-RESULT` it had printed; with none, its line MUST be
+`- build: TIMED OUT`, which does not pass and is no failure of the work. Time it says it spends
+waiting for its turn MUST NOT count as its own, and has a limit of its own. However a build ends, its
+output MUST be read before what it left running is ended.
+
+#### Scenario: A build is stopped with no result
+- **WHEN** the build runs past its hour and has printed no `AGENT-BUILD-RESULT`
+- **THEN** the hand-back has a `- build: TIMED OUT` line and no `- build: FAIL` line
 
 ### Requirement: Only a passing story is done
 The worker MUST hand the story back with evidence only when every check passes and the agent ended

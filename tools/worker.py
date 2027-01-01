@@ -70,6 +70,7 @@ does not close it.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import fnmatch
 import json
@@ -1206,13 +1207,20 @@ class StoryWatch:
 
 # The line a story's build prints with its verdict, as JSON: `AGENT-BUILD-RESULT {"status": …}`.
 BUILD_RESULT = re.compile(r"^AGENT-BUILD-RESULT[ \t]+(.*?)[ \t]*$", re.MULTILINE)
+# A build that waits for something one build at a time may hold says so in a line, and its next line
+# comes once it has it. That wait is not the build's own time: it has a limit of its own.
+BUILD_WAITS = re.compile(r"\b(?:is in use|holds .+); waiting for it\b")
 BUILD_TIMEOUT = 3600
+BUILD_WAIT_LIMIT = (
+    2 * 3600 + 600
+)  # two locks of up to an hour each, and the build ends itself first
 VALIDATE_TIMEOUT = 600
 
 
 @dataclass
 class Check:
-    """One check of a story after its agent: `pass`, `FAIL`, or `not configured` (no pass)."""
+    """One check of a story after its agent: `pass`, `FAIL`, or, neither of them a pass,
+    `not configured` or `TIMED OUT` (a build stopped at its limit: nothing is known of the work)."""
 
     name: str
     result: str
@@ -1246,6 +1254,131 @@ def run_check(argv: list[str], cwd: Path, timeout: int, log_to: Path | None = No
         with log_to.open("a", encoding="utf-8") as f:
             f.write(f"\n$ {shlex.join(argv)}  (exit {code})\n{out}")
     return code, out
+
+
+class Lines:
+    """What a process prints, read as it comes, so its last line is known while it runs."""
+
+    PATIENCE = 10  # seconds: a child the process left behind can hold the stream open
+
+    def __init__(self, stream) -> None:
+        self.read: list[str] = []
+        self.thread = threading.Thread(target=self.follow, args=(stream,), daemon=True)
+        self.thread.start()
+
+    def follow(self, stream) -> None:
+        with stream:
+            for line in stream:
+                self.read.append(line)
+
+    def waits(self) -> bool:
+        """Whether the last line printed says the build waits for its turn."""
+        said = next((line for line in reversed(self.read) if line.strip()), "")
+        return bool(BUILD_WAITS.search(said[-500:]))  # its end: a line can be very long
+
+    def to_end(self) -> str:
+        """All of it, or what there is once it was waited for long enough."""
+        self.thread.join(timeout=self.PATIENCE)
+        return "".join(self.read)
+
+
+def follow_build(proc: subprocess.Popen, lines: Lines) -> str:
+    """Wait for a build to end. "" when it did, else how long it had when its whole process tree
+    was stopped at a limit; time it spent waiting for its turn is counted apart."""
+    ran = waited = 0.0
+    last = time.monotonic()
+    while True:
+        try:
+            proc.wait(timeout=0.25)
+            return ""
+        except subprocess.TimeoutExpired:
+            now = time.monotonic()
+        if lines.waits():
+            waited += now - last
+        else:
+            ran += now - last
+        last = now
+        if ran >= BUILD_TIMEOUT or waited >= BUILD_WAIT_LIMIT:
+            stop_process(proc, 5)
+            return f"{spoken(ran)} of its own and {spoken(waited)} waiting for its turn"
+
+
+def end_what_is_left(proc: subprocess.Popen) -> None:
+    """End every process a build that has itself ended left in its job or process group."""
+    if os.name == "nt":
+        close_job(proc)
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def run_build(argv: list[str], cwd: Path, log_to: Path | None = None) -> tuple[int, str, str]:
+    """(exit status, output, "" or how long it had when it was stopped) of a story's build. It
+    runs in a process group of its own, so a stop ends all of it and nothing else. However it ends,
+    the order is one: its own process ends, its output is read to the end, what it left running is
+    ended, and then what that still held is read."""
+    found = [shutil.which(argv[0]) or argv[0], *argv[1:]]
+    alone = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
+    try:
+        proc = subprocess.Popen(
+            found,
+            cwd=cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            **alone,
+        )
+    except FileNotFoundError:
+        return 127, f"`{found[0]}` is not on PATH", ""
+    if os.name == "nt":
+        job_for(proc)
+    lines, stopped = Lines(proc.stdout), ""
+    try:
+        stopped = follow_build(proc, lines)
+        lines.to_end()  # a child may still be passing it on, such as a `tee` to a log
+    except BaseException:
+        stop_process(proc, 5)
+        raise
+    finally:
+        end_what_is_left(proc)
+    out = lines.to_end()
+    if log_to is not None:
+        how = f"stopped after {stopped}" if stopped else f"exit {proc.returncode}"
+        with log_to.open("a", encoding="utf-8") as f:
+            f.write(f"\n$ {shlex.join(found)}  ({how})\n{out}")
+    return proc.returncode, out, stopped
+
+
+def build_check(build: list[str], cwd: Path, log_to: Path | None) -> Check:
+    """The build's verdict: its own AGENT-BUILD-RESULT, also when it had printed one and was then
+    stopped at its limit. Stopped without one it is `TIMED OUT`, never `FAIL`."""
+    code, out, stopped = run_build(build, cwd, log_to)
+    verdicts = BUILD_RESULT.findall(out)
+    try:
+        verdict = json.loads(verdicts[-1]) if verdicts else None
+    except ValueError:
+        verdict = None
+    status = verdict.get("status") if isinstance(verdict, dict) else None
+    ran = f"`{shlex.join(build)}` " + (
+        f"was stopped after {stopped}" if stopped else f"exited {code}"
+    )
+    if stopped and verdict is None:
+        return Check("build", "TIMED OUT", f"{ran}, with no AGENT-BUILD-RESULT")
+    if code != 0 and not stopped:
+        return Check("build", "FAIL", f"{ran}: {last_line(out)}")
+    if not verdicts:
+        return Check("build", "FAIL", f"{ran} and printed no AGENT-BUILD-RESULT line")
+    if verdict is None:
+        return Check("build", "FAIL", f"{ran}; its AGENT-BUILD-RESULT is not JSON")
+    if status != "pass":
+        return Check("build", "FAIL", f"{ran}; AGENT-BUILD-RESULT status {status!r}")
+    return Check("build", "pass", f"{ran}; AGENT-BUILD-RESULT status 'pass'")
 
 
 def last_line(text: str) -> str:
@@ -1374,24 +1507,7 @@ def story_checks(ws, change: str, base: str, table: dict) -> list[Check]:
         first = dirty.splitlines()[0]
         checks.append(Check("build", "FAIL", f"the tree has uncommitted work ({first}); commit it"))
     else:
-        code, out = run_check(build, ws.path, BUILD_TIMEOUT, log_to)
-        verdicts = BUILD_RESULT.findall(out)
-        try:
-            verdict = json.loads(verdicts[-1]) if verdicts else None
-        except ValueError:
-            verdict = None
-        status = verdict.get("status") if isinstance(verdict, dict) else None
-        ran = f"`{shlex.join(build)}` exited {code}"
-        if code != 0:
-            checks.append(Check("build", "FAIL", f"{ran}: {last_line(out)}"))
-        elif not verdicts:
-            checks.append(Check("build", "FAIL", f"{ran} and printed no AGENT-BUILD-RESULT line"))
-        elif verdict is None:
-            checks.append(Check("build", "FAIL", f"{ran}; its AGENT-BUILD-RESULT is not JSON"))
-        elif status != "pass":
-            checks.append(Check("build", "FAIL", f"{ran}; AGENT-BUILD-RESULT status {status!r}"))
-        else:
-            checks.append(Check("build", "pass", f"{ran}; AGENT-BUILD-RESULT status 'pass'"))
+        checks.append(build_check(build, ws.path, log_to))
 
     globs = table.get("ui_globs") or []
     evidence = story_evidence(table, change)
