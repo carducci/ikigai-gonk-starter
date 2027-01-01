@@ -46,8 +46,12 @@ def main() -> int:
 
     if argv[:2] == ["pr", "create"]:
         head = flag(argv, "--head")
+        # the branch's commit, as GitHub has it, not what the caller's HEAD happens to be on
         sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+            ["git", "rev-parse", "--verify", f"refs/heads/{head}"],
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout.strip()
         number = len(state["prs"]) + 1
         url = f"https://github.com/{slug}/pull/{number}"
