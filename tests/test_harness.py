@@ -664,7 +664,7 @@ class SensorsFire(unittest.TestCase):
     def test_worker_no_verdict(self):
         rig, ledger = Rig(self), FakeLedger()
         rig.agent_flags = ["--no-pr", "--report", "https://github.com/acme/lib/pull/7\nfine\n"]
-        rig.configure(labels='["worker:w1", "review"]')
+        rig.configure()
         ledger.file("Review it", ["worker:w1", "repo:lib", "review"])
         _, outcome = self.run_once(rig, ledger)
         self.assertEqual(outcome.code, worker.NOT_HANDED_BACK, outcome.summary)

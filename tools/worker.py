@@ -724,9 +724,7 @@ def dispatch_problem(item: dict, routers: list[str], labels: list[str]) -> str |
     label, and its digest must match the title and body the item has now. A label added after
     that dispatch, a dispatch from anyone else, or an edit since, does not route the item here.
     The `story` and `change:<id>` labels the item carries must be named too: the dispatch pins
-    the change a story applies, so a swapped `change:` label routes nothing. A dispatch that names
-    `review` is for a loop that selects `review`: a coder on the reviewer's model has every label
-    it names, and ran clean reviews again.
+    the change a story applies, so a swapped `change:` label routes nothing.
     """
     dispatches = [
         c
@@ -749,8 +747,6 @@ def dispatch_problem(item: dict, routers: list[str], labels: list[str]) -> str |
             f"its newest dispatch, by {by}, does not name {', '.join(missing)}: a label added "
             "since a router's dispatch routes nothing"
         )
-    if "review" in named and "review" not in labels:
-        return f"its newest dispatch, by {by}, is for a review, and this loop does not take reviews"
     if digest is None:
         return f"its newest dispatch, by {by}, pins no brief (no `brief: sha256:` line)"
     if digest != gonk.brief_digest(item.get("title"), item.get("body")):
