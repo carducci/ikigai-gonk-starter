@@ -86,7 +86,8 @@ After a story's agent ends, however it ended, the worker MUST push a last checkp
 A build that runs past an hour of its own time MUST be stopped with every process in its process
 group. It is then judged by the `AGENT-BUILD-RESULT` it had printed; with none, its line MUST be
 `- build: TIMED OUT`, which does not pass and is no failure of the work. Time it says it spends
-waiting for its turn MUST NOT count as its own, and has a limit of its own.
+waiting for its turn MUST NOT count as its own, and has a limit of its own. However a build ends, its
+output MUST be read before what it left running is ended.
 
 #### Scenario: A build is stopped with no result
 - **WHEN** the build runs past its hour and has printed no `AGENT-BUILD-RESULT`

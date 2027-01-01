@@ -1259,7 +1259,7 @@ def run_check(argv: list[str], cwd: Path, timeout: int, log_to: Path | None = No
 class Lines:
     """What a process prints, read as it comes, so its last line is known while it runs."""
 
-    PATIENCE = 10  # seconds after it ended: a child it left behind can hold the stream open
+    PATIENCE = 10  # seconds: a child the process left behind can hold the stream open
 
     def __init__(self, stream) -> None:
         self.read: list[str] = []
@@ -1276,7 +1276,8 @@ class Lines:
         said = next((line for line in reversed(self.read) if line.strip()), "")
         return bool(BUILD_WAITS.search(said))
 
-    def text(self) -> str:
+    def to_end(self) -> str:
+        """All of it, or what there is once it was waited for long enough."""
         self.thread.join(timeout=self.PATIENCE)
         return "".join(self.read)
 
@@ -1302,9 +1303,20 @@ def follow_build(proc: subprocess.Popen, lines: Lines) -> str:
             return f"{spoken(ran)} of its own and {spoken(waited)} waiting for its turn"
 
 
+def end_what_is_left(proc: subprocess.Popen) -> None:
+    """End every process a build that has itself ended left in its job or process group."""
+    if os.name == "nt":
+        close_job(proc)
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
 def run_build(argv: list[str], cwd: Path, log_to: Path | None = None) -> tuple[int, str, str]:
     """(exit status, output, "" or how long it had when it was stopped) of a story's build. It
-    runs in a process group of its own, so a stop ends all of it and nothing else."""
+    runs in a process group of its own, so a stop ends all of it and nothing else. However it ends,
+    the order is one: its own process ends, its output is read to the end, what it left running is
+    ended, and then what that still held is read."""
     found = [shutil.which(argv[0]) or argv[0], *argv[1:]]
     alone = (
         {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -1329,16 +1341,13 @@ def run_build(argv: list[str], cwd: Path, log_to: Path | None = None) -> tuple[i
     lines, stopped = Lines(proc.stdout), ""
     try:
         stopped = follow_build(proc, lines)
+        lines.to_end()  # a child may still be passing it on, such as a `tee` to a log
     except BaseException:
         stop_process(proc, 5)
         raise
     finally:
-        if os.name == "nt":
-            close_job(proc)
-        else:  # what the build left running, or what ignored the stop
-            with contextlib.suppress(OSError):
-                os.killpg(proc.pid, signal.SIGKILL)
-    out = lines.text()
+        end_what_is_left(proc)
+    out = lines.to_end()
     if log_to is not None:
         how = f"stopped after {stopped}" if stopped else f"exit {proc.returncode}"
         with log_to.open("a", encoding="utf-8") as f:

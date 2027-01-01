@@ -62,6 +62,31 @@ class TheLimit(unittest.TestCase):
         time.sleep(0.5)
         self.assertEqual(beat.stat().st_size, size)
 
+    def test_however_it_ends_its_output_is_read_and_then_nothing_of_it_is_left(self):
+        beat = self.dir / "beat"
+        passes_on = (  # late, deaf to a stop, and then it runs on and holds the output open
+            "import signal, sys, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "line = sys.stdin.readline(); time.sleep(0.5); print(line, flush=True)\n"
+            f"while True:\n open({str(beat)!r}, 'a').write('.'); time.sleep(0.05)"
+        )
+        code = (
+            f"to = subprocess.Popen([sys.executable, '-c', {passes_on!r}], stdin=subprocess.PIPE)\n"
+            f"to.stdin.write({(RESULT % 'pass' + chr(10)).encode()!r}); to.stdin.flush()\n"
+        )
+        for how, last in (
+            ("exited 0", "import os; os._exit(0)"),
+            ("was stopped", "time.sleep(60)"),
+        ):
+            with self.subTest(how), mock.patch.object(worker.Lines, "PATIENCE", 3):
+                beat.unlink(missing_ok=True)
+                found = self.check(code + last, limit=5.0)
+                self.assertEqual(found.result, "pass", found.line)
+                self.assertIn(how, found.detail)
+                self.assertTrue(beat.exists(), "the child never ran on, so this shows nothing")
+                size = beat.stat().st_size
+                time.sleep(0.5)
+                self.assertEqual(beat.stat().st_size, size, "the build's child still runs")
+
     def test_waiting_for_its_turn_is_not_counted(self):
         code = f"print('''{WAIT}''')\ntime.sleep(3)\nprint('tests')\nprint('''{RESULT % 'pass'}''')"
         self.assertEqual(self.check(code).result, "pass")
