@@ -1185,6 +1185,8 @@ class StoryWatch:
         branch, (head, ticked), at = self.ws.branch, self.read(self.ref), self.read()[0]
         if at != head == self.pushed:
             log(f"story {self.change}: at {at[:12]}, off {branch}, which has nothing new to push")
+            if self.pushes:  # the branch is on origin; its draft may not be
+                self.ensure_pr()
             return True
         done = git(
             "push", "--quiet", "origin", f"{self.ref}:{self.ref}",
