@@ -1120,7 +1120,9 @@ def committed_tasks(tree: Path, change: str, folder: str | None = None) -> tuple
     """`count_tasks` of tasks.md as HEAD holds it, not as the working tree has it: a tick the
     agent never committed is not on the pull request. `folder` is where the change is
     (`archived_change`), its live folder by default. None when it cannot be read."""
-    where = f"{folder}/tasks.md" if folder else tasks_path(tree, change).relative_to(tree).as_posix()
+    where = tasks_path(tree, change).relative_to(tree).as_posix()
+    if folder:
+        where = f"{folder}/tasks.md"
     done = git("show", f"HEAD:{where}", cwd=tree)
     return count_tasks(done.stdout) if done.returncode == 0 else None
 
@@ -1541,7 +1543,8 @@ def story_checks(ws, change: str, base: str, table: dict) -> list[Check]:
         else:
             why = "neither is in HEAD"
         checks.append(Check("validate", "FAIL", f"looked for {looked}: {why}"))
-        checks.append(Check("tasks", "FAIL", f"tasks.md could not be read; looked for {looked}: {why}"))
+        detail = f"tasks.md could not be read; looked for {looked}: {why}"
+        checks.append(Check("tasks", "FAIL", detail))
     else:
         archived = "/archive/" in folder
         checks.append(validate_check(ws.path, change, folder, archived, log_to))

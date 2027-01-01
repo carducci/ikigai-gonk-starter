@@ -51,7 +51,8 @@ class ArchivedChange(unittest.TestCase):
         self.tick(f"openspec/changes/{CHANGE}")
         self.commit()
         checks = self.checks()
-        self.assertEqual(checks["validate"].line, f"- validate: pass `openspec validate {CHANGE} --strict` exited 0")
+        ran = f"`openspec validate {CHANGE} --strict` exited 0"
+        self.assertEqual(checks["validate"].line, f"- validate: pass {ran}")
         self.assertEqual(checks["tasks"].line, "- tasks: pass all 3 tasks ticked")
 
     def test_archived_change_with_every_task_ticked_passes(self):
