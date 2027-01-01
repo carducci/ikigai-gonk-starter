@@ -1274,7 +1274,7 @@ class Lines:
     def waits(self) -> bool:
         """Whether the last line printed says the build waits for its turn."""
         said = next((line for line in reversed(self.read) if line.strip()), "")
-        return bool(BUILD_WAITS.search(said))
+        return bool(BUILD_WAITS.search(said[-500:]))  # its end: a line can be very long
 
     def to_end(self) -> str:
         """All of it, or what there is once it was waited for long enough."""
