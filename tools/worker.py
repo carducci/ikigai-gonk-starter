@@ -70,6 +70,7 @@ does not close it.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import fnmatch
 import json
@@ -1338,6 +1339,9 @@ def run_build(argv: list[str], cwd: Path, log_to: Path | None = None) -> tuple[i
     finally:
         if os.name == "nt":
             close_job(proc)
+        else:  # what the build left running, or what ignored the stop
+            with contextlib.suppress(OSError):
+                os.killpg(proc.pid, signal.SIGKILL)
     out = lines.text()
     if log_to is not None:
         how = f"stopped after {stopped}" if stopped else f"exit {proc.returncode}"
