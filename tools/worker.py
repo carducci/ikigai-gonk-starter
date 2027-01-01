@@ -2076,9 +2076,14 @@ def keep_diverged(source: Path, tree: Path, branch: str) -> str:
         return ""
     unpushed = git("rev-list", "HEAD", "--not", "--remotes=origin", cwd=tree)
     commits = unpushed.stdout.split()
-    ref = unused_dropped_ref(source, tree.name)
-    if unpushed.returncode or not commits:
+    if unpushed.returncode:
         return ""
+    if not commits:  # origin holds them all, on other branches: nothing to keep, the tree goes
+        return (
+            f"- An earlier run's kept worktree {tree} had diverged from origin's {branch}; origin "
+            "holds all its commits on other branches. The story started from origin's branch."
+        )
+    ref = unused_dropped_ref(source, tree.name)
     if git("update-ref", ref, commits[0], cwd=source).returncode:
         return ""
     return (
@@ -3140,6 +3145,7 @@ class Worker:
             return vetted
         item = vetted
         beat = Heartbeat(self.ledger, number, holder, self.wc.lease, self.wc.renew_every)
+        self.dropped_lines = []
         try:
             beat.start()
             outcome = self.work_claimed(item, repo, beat)
@@ -3147,6 +3153,7 @@ class Worker:
             beat.stop()
             what = str(e) if isinstance(e, StepFailed) else f"{type(e).__name__}: {e}"
             note = f"gonk worker `{holder}` failed on {display} and hands it back: {what}"
+            note += "".join(f"\n{line}" for line in self.dropped_lines)  # dropped commits, named
             self.release_if_ours(number, note)
             outcome = Outcome(ERROR, note, number)
         finally:
@@ -3195,6 +3202,7 @@ class Worker:
             for line in self.sweep(repo, number):
                 log(line)
             ws = make_workspace(self.root, repo, number, start, change, own)
+            self.dropped_lines = list(ws.dropped)
             unskilled = apply_skill_problem(ws.path) if change is not None else None
             prepared = (
                 None if unskilled else run_prepare(repo, ws, self.shutdown, beat, self.wc.grace)
