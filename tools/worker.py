@@ -724,7 +724,9 @@ def dispatch_problem(item: dict, routers: list[str], labels: list[str]) -> str |
     label, and its digest must match the title and body the item has now. A label added after
     that dispatch, a dispatch from anyone else, or an edit since, does not route the item here.
     The `story` and `change:<id>` labels the item carries must be named too: the dispatch pins
-    the change a story applies, so a swapped `change:` label routes nothing.
+    the change a story applies, so a swapped `change:` label routes nothing. A dispatch that names
+    `review` is for a loop that selects `review`: a coder on the reviewer's model has every label
+    it names, and ran clean reviews again.
     """
     dispatches = [
         c
@@ -747,6 +749,8 @@ def dispatch_problem(item: dict, routers: list[str], labels: list[str]) -> str |
             f"its newest dispatch, by {by}, does not name {', '.join(missing)}: a label added "
             "since a router's dispatch routes nothing"
         )
+    if "review" in named and "review" not in labels:
+        return f"its newest dispatch, by {by}, is for a review, and this loop does not take reviews"
     if digest is None:
         return f"its newest dispatch, by {by}, pins no brief (no `brief: sha256:` line)"
     if digest != gonk.brief_digest(item.get("title"), item.get("body")):
@@ -795,7 +799,8 @@ def edited_dispatch(
 
     Addressed to this worker means what `dispatch_problem` checks first: a dispatch by a router
     that names every label this worker selects on and the item's `repo:` label, and pins a
-    digest. Anything less was never sent here, so it stays a silent skip: a hand-back would let
+    digest, and is not for a review when this loop does not select `review`. Anything less was
+    never sent here, so it stays a silent skip: a hand-back would let
     anyone who can edit an item make every loop comment on it. Once per dispatch: the item
     waiting for its dispatcher (the ledger's `awaiting` state, or the `Evidence:` prefix on a
     ledger without it) is handed back, and a dispatch the worker has already handed back
@@ -815,6 +820,8 @@ def edited_dispatch(
     named, digest = gonk.parse_dispatch(newest.get("text") or "")
     need = [*labels, *(f"repo:{r}" for r in repo_labels(item))]
     if digest is None or any(w not in named for w in need):
+        return None
+    if "review" in named and "review" not in labels:
         return None
     if digest == gonk.brief_digest(item.get("title"), item.get("body")):
         return None
