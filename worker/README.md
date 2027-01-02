@@ -583,7 +583,7 @@ which the dispatcher writes with
     python3 tools/gonk.py dispatch 12 --labels worker:<name>,agent:<agent> [--as <principal>]
 
 It adds the labels the item lacks, reads the item, and posts the dispatch, naming those labels,
-the item's one `repo:` label and, for a story, its `story` and `change:` labels. Over QUIC, gonk names the dispatching machine as the author
+the item's one `repo:` label and, when `--labels` names `story`, the item's own `story` and `change:` labels. Over QUIC, gonk names the dispatching machine as the author
 (`--as` may name only that machine). Over the owner's socket nothing names anyone, so `--as`
 is required there: the principal the dispatch is from, as the workers' `routers` list it.
 
@@ -892,7 +892,7 @@ these labels, which the dispatch pins, not by the loop's configuration. An item 
 no `change:` label, two, or a malformed id is skipped, saying why (`worker.py plan` shows it). To
 route one:
 
-    python3 tools/gonk.py dispatch <N> --labels worker:<name>,agent:claude
+    python3 tools/gonk.py dispatch <N> --labels worker:<name>,agent:claude,story
 
 **The builder loop and the small-items loops.** A loop that builds stories selects on `story`, with
 the budget a whole change needs and a `[story]` table; the loops that take small items keep stories

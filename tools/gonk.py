@@ -1837,7 +1837,13 @@ def cmd_dispatch(args, cfg: Config, make_ikigai) -> int:
         answer = ikigai.run(f"sink {cfg.resource('label')} item={args.item}", stdin=label)
         if not answer.ok:
             return show(answer)
-    pinned = [w for w in item["labels"] if w == "story" or w.startswith("change:")]
+    # A story's own `change:` labels are pinned only when the router names `story`: any ledger
+    # writer can swap a `change:` label, so a dispatch that never said story pins none.
+    pinned = (
+        [w for w in item["labels"] if w == "story" or w.startswith("change:")]
+        if "story" in labels
+        else []
+    )
     named = list(dict.fromkeys([w for w in labels if not w.startswith("repo:")] + repos + pinned))
     text = dispatch_text(named, item.get("title"), item.get("body"))
     words = [f"sink {cfg.resource('comment')} item={args.item}"]
