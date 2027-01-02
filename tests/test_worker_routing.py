@@ -442,6 +442,23 @@ class TheDispatchCommand(unittest.TestCase):
             routed, f"a story of change:evil, a change the router never named, was routed: {said}"
         )
 
+    def test_a_change_label_swapped_before_a_story_dispatch_does_not_route_unnamed(self):
+        # Review 2 of PR #113. The same swap, dispatched with worker/README.md's own story
+        # command (`--labels worker:<name>,agent:claude,story`), which names no change: the
+        # dispatch must not pin `change:evil`, a change the router never named.
+        n = self.ledger.file("Build it", ["repo:lib", "story", "change:x"], dispatched_by=None)
+        self.ledger.items[n]["labels"] = ["change:evil", "repo:lib", "story"]
+        code, said = self.dispatch(
+            str(n), "--labels", "worker:w1,agent:claude,story", "--as", DISPATCHER
+        )
+        item = self.ledger.items[n]
+        routed = code == 0 and (
+            worker.dispatch_problem(item, [DISPATCHER], ["worker:w1", "story"]) is None
+        )
+        self.assertFalse(
+            routed, f"a story of change:evil, a change the router never named, was routed: {said}"
+        )
+
     def test_over_the_socket_it_needs_a_principal_to_be_from(self):
         n = self.ledger.file("Fix it", ["repo:lib"], dispatched_by=None)
         code, said = self.dispatch(str(n), "--labels", "worker:w1")
