@@ -2031,6 +2031,7 @@ class Workspace:
     report: Path
     cut: str = ""  # on a PR's own branch: origin's head of it when the worktree was cut
     dropped: list[str] = field(default_factory=list)  # kept trees' unpushed commits, dropped
+    saved: list[str] = field(default_factory=list)  # their uncommitted changes, on local refs
 
 
 def make_workspace(
@@ -2061,6 +2062,7 @@ def make_workspace(
     home.mkdir(parents=True, exist_ok=True)
     source = home / ".source"
     dropped: list[str] = []
+    saved: list[str] = []
     if not (source / ".git").exists():
         must(git("clone", "--no-checkout", "--quiet", repo.remote, str(source)), "git clone")
     else:
@@ -2071,9 +2073,9 @@ def make_workspace(
                 "move it aside, and the next item clones afresh"
             )
         if story is not None:
-            dropped = drop_own_trees(home, number)
+            dropped = drop_own_trees(home, number, saved=saved)
         elif own:
-            dropped = drop_own_trees(home, number, push=False)
+            dropped = drop_own_trees(home, number, push=False, saved=saved)
     must(git("fetch", "--prune", "--quiet", "origin", cwd=source), "git fetch")
     name, k = f"item-{number}", 1
     while (home / name).exists():
@@ -2120,6 +2122,7 @@ def make_workspace(
         report=path / ".gonk" / "state" / "worker-report",
         cut=cut,
         dropped=dropped,
+        saved=saved,
     )
 
 
@@ -2201,13 +2204,131 @@ def keep_diverged(source: Path, tree: Path, branch: str) -> str:
     )
 
 
+def keep_uncommitted(source: Path, tree: Path) -> str:
+    """Save a kept tree's uncommitted changes, untracked files included, as a commit on its HEAD,
+    on a local ref of the clone. It is never pushed: nobody has looked at what is in it. Returns the
+    line for the hand-back, "" for a clean tree. Raises StepFailed when git cannot save them whole
+    (a repository inside the tree, a file it cannot read, a new `.gitignore` that hides files),
+    and the tree must then stay. Names are git's bytes (-z); no `.gitignore` is read or written."""
+
+    def stays(why: str) -> None:
+        raise StepFailed(
+            f"the kept worktree {tree} is kept, nothing pushed or removed: it has uncommitted "
+            f"changes the worker could not save: {why}"
+        )
+
+    def shown(name: bytes) -> str:
+        return name.decode("utf-8", "replace")
+
+    def done(*argv: str, cwd: Path = tree) -> bytes:
+        try:
+            ran = subprocess.run(["git", *argv], cwd=cwd, capture_output=True)
+        except OSError as err:
+            stays(str(err))
+        if ran.returncode:
+            stays(
+                ran.stderr.decode("utf-8", "replace").strip()[-200:]
+                or f"git {argv[0]} exited {ran.returncode}"
+            )
+        return ran.stdout
+
+    def entries(*argv: str) -> list[tuple[bytes, bytes]]:
+        """`status -z`'s (XY, path) pairs; a rename's or copy's old path is dropped."""
+        out, skip = [], False
+        for item in done("status", "--porcelain=v1", "-z", *argv).split(b"\0"):
+            if skip:
+                skip = False
+            elif item:
+                out.append((item[:2], item[3:]))
+                skip = item[:1] in (b"R", b"C")
+        return out
+
+    # untracked files too: `remove --force` would lose them. Ignored files are build output and go
+    # with the tree, as they do from a clean one.
+    look = ("--untracked-files=all", "--ignore-submodules=none")
+    changed = entries(*look)
+    if not changed:
+        return ""
+    # A .gitignore the run added or changed may hide the run's own work, which `add --all` skips
+    # and the removal would delete. It is never read or rewritten to find out: the tree stays.
+    hiding = [p for xy, p in changed if p.split(b"/")[-1] == b".gitignore" and b"D" not in xy]
+    if hiding:
+        state = b".gonk/state/"
+        ignored = [p for xy, p in entries("--ignored", *look) if xy == b"!!"]
+        ignored = [p for p in ignored if not p.startswith(state)]
+        if ignored:
+            more = " and more" if len(ignored) > 1 else ""
+            stays(
+                f"{shown(hiding[0])} is new or changed, and git ignores {shown(ignored[0])}{more}"
+            )
+    done("-c", "core.safecrlf=false", "add", "--all")
+    raw = done(
+        "diff", "--cached", "--raw", "-z", "--no-renames", "--ignore-submodules=none", "HEAD"
+    )
+    files, nested = [], []
+    tokens = raw.split(b"\0")
+    for meta, name in zip(tokens[0::2], tokens[1::2], strict=False):
+        files.append(name)
+        if meta.split()[1:2] == [b"160000"]:  # a nested repository
+            nested.append(name)
+    unsaved = [p for xy, p in entries(*look) if xy[1:2] != b" "] + nested
+    if unsaved:
+        stays(f"a commit cannot hold {', '.join(shown(p) for p in unsaved[:5])}")
+    if not files:  # line endings alone: git has nothing to commit
+        return ""
+    tree_id = done("write-tree").decode().strip()
+    commit = done(
+        "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost", "commit-tree",
+        "-p", "HEAD", "-m", f"Uncommitted changes of {tree.name}", tree_id,
+    ).decode().strip()  # fmt: skip
+    ref = unused_dropped_ref(source, tree.name)
+    done("update-ref", ref, commit, cwd=source)
+    names = [shown(p) for p in files]
+    more = f" and {len(files) - 5} more" if len(files) > 5 else ""
+    return (
+        f"- An earlier run's kept worktree {tree} had uncommitted changes to {len(files)} file(s) "
+        f"({', '.join(names[:5])}{more}). They are in this loop's clone only, never pushed: commit "
+        f"{commit[:12]} at {ref}."
+    )
+
+
+def keep_rebasing_branch(source: Path, tree: Path) -> str:
+    """A tree stopped in a rebase is detached, and its branch's own commits are under no HEAD.
+    Keep the branch's tip on a local ref of the clone when origin lacks it, as the line says."""
+    path = None
+    for state in ("rebase-merge", "rebase-apply"):  # the merge backend, and the apply backend
+        name = git("rev-parse", "--git-path", f"{state}/head-name", cwd=tree).stdout.strip()
+        found = Path(name) if Path(name).is_absolute() else tree / name
+        if name and found.is_file():
+            path = found
+            break
+    if path is None:
+        return ""
+    branch = path.read_text().strip()
+    tip = git("rev-parse", "--verify", "--quiet", branch, cwd=source).stdout.strip()
+    if not tip or not git("rev-list", tip, "--not", "--remotes=origin", cwd=source).stdout.strip():
+        return ""
+    ref = unused_dropped_ref(source, tree.name)
+    git("update-ref", ref, tip, cwd=source)
+    return (
+        f"- An earlier run's kept worktree {tree} stopped in a rebase of {branch}. Its commits "
+        f"origin never got, up to {tip[:12]}, are in this loop's clone only, at {ref}."
+    )
+
+
 def drop_own_trees(
-    home: Path, number: int, push: bool = True, unchanged_since: float | None = None
+    home: Path,
+    number: int,
+    push: bool = True,
+    unchanged_since: float | None = None,
+    saved: list[str] | None = None,
 ) -> list[str]:
     """Remove the worktrees an earlier run of item `number` kept under `home` (`item-<N>` and
     `item-<N>.<k>`), for a story about to start again. The caller holds the clone lock and the
     item's claim, so no agent is in one. A story's HEAD is pushed to its branch first, never
     forced, unless origin's branch already holds it: a push origin refuses loses nothing there.
+    Uncommitted changes are saved on a local ref first (`keep_uncommitted`), and their lines are
+    added to `saved` too, for the next agent.
 
     With `push` False (an item continuing its PR's own branch) nothing is pushed: no agent of
     this run made a kept tree's commits, so they never reach the PR. Its commits origin lacks
@@ -2224,17 +2345,24 @@ def drop_own_trees(
         if not (tree / ".git").is_file():
             continue
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=tree).stdout.strip()
-        # untracked files too: `remove --force` would lose them
-        status = git("status", "--porcelain", "--untracked-files=all", cwd=tree)
-        if unchanged_since is None and (status.returncode or status.stdout.strip()):
-            why = said(status) if status.returncode else "it has uncommitted changes"
-            kept = f"the kept worktree {tree} (branch {branch}) is kept, nothing pushed or removed"
-            raise StepFailed(f"{kept}: {why}")
-        if branch == "HEAD":  # detached: keep the tree unless a ref already holds its commit
-            head = git("rev-parse", "HEAD", cwd=tree).stdout.strip()
-            if not git("for-each-ref", "--contains", head, cwd=home / ".source").stdout.strip():
+        head = git("rev-parse", "HEAD", cwd=tree).stdout.strip()
+        held = bool(git("for-each-ref", "--contains", head, cwd=home / ".source").stdout.strip())
+        try:
+            if line := keep_uncommitted(home / ".source", tree):
+                dropped.append(line)
+                if saved is not None:
+                    saved.append(line)
+        except StepFailed as err:
+            if unchanged_since is None:
+                raise
+            log(str(err))  # another item's tree: it stays, and this item goes on
+            continue
+        if branch == "HEAD":  # detached: keep the tree unless a ref already held its commit
+            if not held:
                 log(f"story: {tree} is detached at a commit on no ref; the tree is kept")
                 continue
+            if line := keep_rebasing_branch(home / ".source", tree):
+                dropped.append(line)
         elif not push:
             unpushed = git("rev-list", "HEAD", "--not", "--remotes=origin", cwd=tree)
             commits = unpushed.stdout.split()
@@ -2776,6 +2904,22 @@ def brief_comments(item: dict, routers: list[str] | None = None) -> str:
     return "\n\n" + "\n\n".join(out) + "\n"
 
 
+SAVED_REF = re.compile(r"refs/worker/dropped/\S+(?=\.$)")
+
+
+def saved_work(lines: list[str]) -> str:
+    """What the brief says of the uncommitted changes earlier runs left; "" for none."""
+    if not lines:
+        return ""
+    shows = ", ".join(f"`git show {ref[0]}`" for ln in lines if (ref := SAVED_REF.search(ln)))
+    return (
+        "\n\nAn earlier run of this item stopped with changes it had not committed. They are NOT "
+        f"on your branch, and nobody has built or tested them:\n{chr(10).join(lines)}\n"
+        f"Read them first ({shows}) and take over what is right, in commits of your own. Where a "
+        "note tells you to go on in the earlier run's worktree, use these instead: it is gone.\n"
+    )
+
+
 LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
@@ -2840,6 +2984,7 @@ def brief(
         out = f"{text}\n# {title}\n\n{body}\n{comments}"
     else:
         out = f"{text}\n# {title}\n\n{comments}" if comments else f"{text}\n# {title}\n"
+    out += saved_work(ws.saved)
     # A NUL cannot be in an argv word (execve ends the string there; Popen raises ValueError).
     # Nor can a lone surrogate be encoded as UTF-8 (json.loads turns "\udc00" into one).
     return LONE_SURROGATE.sub("�", out.replace("\x00", "�"))
@@ -3682,6 +3827,15 @@ class Worker:
             )
             passed = False
         lines = [f"Story `{change}` on {ws.branch}:", *(c.line for c in checks), ready, *drafted]
+        left = git(
+            "status", "--porcelain", "--untracked-files=all", cwd=ws.path
+        ).stdout.splitlines()
+        if left and not passed:
+            lines.append(
+                f"- uncommitted: {len(left)} file(s) ({', '.join(ln[3:] for ln in left[:5])}). No "
+                "later run works in this worktree: this loop saves them for its next run of the "
+                "story, and another loop never sees them."
+            )
         for pr in prs:
             draft = ", draft" if pr.number in drafts else ""
             lines.append(f"- {pr.url} ({pr.state.lower()}{draft}): CI {pr.ci}")

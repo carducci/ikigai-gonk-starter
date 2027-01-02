@@ -28,10 +28,11 @@ class AKeptTreeWithUntrackedWork(unittest.TestCase):
         design.write_text("# A design, half written\n")
         s.worker.attempts.forget("acme", n)
         with contextlib.redirect_stdout(io.StringIO()):
-            outcome = s.run("--no-pr", "--tick", "1")
-        self.assertTrue(design.exists(), "the untracked file was force-removed with the tree")
-        self.assertIn(str(tree), outcome.summary)
-        self.assertIn("uncommitted changes", outcome.summary)
+            s.run("--no-pr", "--tick", "1")
+        # saved on a local ref since mago#1978, where the tree itself used to stay
+        ref = "refs/worker/dropped/item-1:openspec/changes/add-widget/design.md"
+        kept = git("show", ref, cwd=tree.parent / ".source")
+        self.assertEqual(kept, "# A design, half written\n", "the untracked file was lost")
 
 
 if __name__ == "__main__":
