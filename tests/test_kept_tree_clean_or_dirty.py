@@ -81,6 +81,38 @@ class AKeptTreeOnTheNextRun(unittest.TestCase):
         self.assertIn("- uncommitted: 1 file(s)", note)
         self.assertIn("No later run works in this worktree", note)
 
+    def ignoring(self):
+        """A kept tree whose branch ignores `bin/`, with build output in it."""
+        s, n = self.kept()
+        tree = s.tree(n)
+        (tree / ".gitignore").write_text("bin/\n")
+        git("add", ".gitignore", cwd=tree)
+        git("commit", "-q", "-m", "Ignore the build", cwd=tree)
+        (tree / "bin").mkdir()
+        (tree / "bin" / "app.dll").write_text("built\n")
+        return s, n, tree
+
+    def test_build_output_in_a_clean_tree_is_not_saved_and_not_told(self):
+        s, n, tree = self.ignoring()
+        self.assertEqual(git("status", "--porcelain", cwd=tree), "")
+        outcome, said = self.again(s, n)
+        self.assertIn(f"removed the kept worktree {tree}", said, outcome.summary)
+        refs = git("for-each-ref", "refs/worker/dropped/", cwd=tree.parent / ".source")
+        self.assertEqual(refs, "")
+        prompt = (s.rig.record / f"prompt-{n}.md").read_text()
+        self.assertNotIn("changes it had not committed", prompt)
+
+    def test_only_what_an_uncommitted_gitignore_line_hides_is_saved_with_the_changes(self):
+        s, n, tree = self.ignoring()
+        (tree / ".gitignore").write_text("bin/\nnotes/\n")
+        (tree / "notes").mkdir()
+        (tree / "notes" / "plan.md").write_text("only here\n")
+        self.again(s, n)
+        ref, source = f"refs/worker/dropped/{tree.name}", tree.parent / ".source"
+        held = git("diff", "--name-only", f"{ref}^", ref, cwd=source).split()
+        self.assertEqual(held, [".gitignore", "notes/plan.md"])
+        self.assertEqual(self.saved(tree, ".gitignore"), "bin/\nnotes/\n")
+
     def test_changes_git_cannot_save_whole_keep_the_tree_and_the_hand_back_says_why(self):
         s, n = self.kept()
         tree = s.tree(n)

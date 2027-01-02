@@ -2181,27 +2181,6 @@ def keep_diverged(source: Path, tree: Path, branch: str) -> str:
     )
 
 
-def nested_repos(tree: Path, ignored: list[str]) -> list[str]:
-    """The repositories (a `.git` directory or file) inside the tree's ignored entries, as paths
-    relative to the tree: build output, which a commit cannot hold."""
-    found: list[str] = []
-    for entry in ignored:
-        top = tree / entry
-        if not top.is_dir() or top.is_symlink():
-            continue
-        for root, dirs, names in os.walk(top):
-            if ".git" in dirs or ".git" in names:
-                found.append(Path(root).relative_to(tree).as_posix())
-                dirs[:] = []
-    return found
-
-
-def covered(path: str, repos: list[str]) -> bool:
-    """Whether `path` is inside a nested repository, or a directory entry holding one."""
-    p = path.rstrip("/")
-    return any(p == r or p.startswith(r + "/") or r.startswith(p + "/") for r in repos)
-
-
 def keep_uncommitted(source: Path, tree: Path) -> str:
     """Save a kept tree's uncommitted changes, untracked files included, as a commit on its HEAD,
     on a local ref of the clone. It is never pushed: nobody has looked at what is in it. Returns the
@@ -2220,31 +2199,38 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
             f"changes the worker could not save: {why}"
         )
 
-    # untracked files too: `remove --force` would lose them
-    # ignored files too: the tree's own .gitignore may hide work, and `remove --force` deletes it
-    look = (
-        "status", "--porcelain", "--untracked-files=all", "--ignored", "--ignore-submodules=none"
-    )  # fmt: skip
-    # the worker's own report directory is never work; a repository inside ignored build output
-    # (a package installed from git) cannot be saved whole and is not work either
-    state = ".gonk/state"
-
-    def own(path: str) -> bool:
-        return path.rstrip("/") == state or path.startswith(state + "/")
-
-    lines = [ln for ln in done(*look).splitlines() if not own(ln[3:])]
-    skipped = nested_repos(tree, [ln[3:] for ln in lines if ln.startswith("!!")])
-    files = [ln[3:] for ln in lines if not covered(ln[3:], skipped)]
-    if not files:
+    # untracked files too: `remove --force` would lose them. Ignored files are build output and go
+    # with the tree, as they do from a clean one.
+    look = ("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+    add = ("-c", "core.safecrlf=false", "add", "--all")
+    if not done(*look).strip():
         return ""
-    keep = [f":(exclude){d}" for d in (*skipped, state)]
-    done("-c", "core.safecrlf=false", "add", "--all", "--force", "--", ".", *keep)
+    done(*add)
+    # Except what only an uncommitted .gitignore hides: that may be the run's own work. So each
+    # changed .gitignore is put back as committed while everything is added once more.
+    rules = ("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AM", "HEAD", "--")
+    mine: dict[Path, bytes] = {}
+    try:
+        for name in done(*rules, ":(glob)**/.gitignore").splitlines():
+            path = tree / name
+            mine[path] = path.read_bytes()
+            committed = git("show", f"HEAD:{name}", cwd=tree)
+            if committed.returncode:  # a new file
+                path.unlink()
+            else:
+                path.write_text(committed.stdout, encoding="utf-8")
+        if mine:
+            done(*add)
+    except OSError as err:
+        stays(str(err))
+    finally:
+        for path, text in mine.items():
+            path.write_bytes(text)
+    for path in mine:
+        done("add", "--force", "--", path.relative_to(tree).as_posix())
     staged = done("diff", "--cached", "--raw", "--ignore-submodules=none", "HEAD").splitlines()
-    unsaved = [
-        ln[3:]
-        for ln in done(*look).splitlines()
-        if ln[1:2] != " " and not own(ln[3:]) and not covered(ln[3:], skipped)
-    ]
+    files = [ln.split("\t")[-1] for ln in staged]
+    unsaved = [ln[3:] for ln in done(*look).splitlines() if ln[1:2] != " "]
     unsaved += [ln.split("\t")[-1] for ln in staged if ln[8:14] == "160000"]  # a nested repository
     if unsaved:
         stays(f"a commit cannot hold {', '.join(unsaved[:5])}")

@@ -935,7 +935,8 @@ A kept worktree with uncommitted changes, untracked files included, is removed t
 first as a commit on a local ref of this loop's clone, `refs/worker/dropped/item-<N>`, and the next
 agent's brief says how to read it. That ref is never pushed, so another loop never sees it. Only when
 git cannot save the changes whole (a repository inside the worktree, a file it cannot read) does the
-worktree stay, and the story is handed back saying why.
+worktree stay, and the story is handed back saying why. Files the repository ignores (build output)
+are not saved and go with the worktree, unless only an uncommitted `.gitignore` change ignores them.
 
 **The brief.** A story preamble in place of the usual one. Its first line is
 `/openspec-apply-change <id>`, the repository's own OpenSpec apply skill
