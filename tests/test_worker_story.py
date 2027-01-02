@@ -491,6 +491,28 @@ class TheChecks(unittest.TestCase):
         self.assertIn("it stalled: no new commit and no task ticked for 0m02s", said)
         self.assertIn("Left a draft: the agent stalled.", said)
 
+    def test_a_run_that_stalled_after_its_report_is_judged_by_the_checks(self):
+        """mago#1978, 2027-01-02: the work was committed and reported, and the agent was stopped
+        while it waited for its own copy of the build the worker runs next."""
+        n = self.s.story()
+        outcome = self.s.run(
+            "--tick", "3", "--report", "All done.", "--hang",
+            story=self.s.build("pass") + '\ncheck = "1s"\nstall = "2s"',
+        )  # fmt: skip
+        self.assertEqual(outcome.code, worker.HANDED_BACK, outcome.summary)
+        said = self.said(n)
+        self.assertIn("Every check passed", said)
+        self.assertIn("stopped after its report: no new commit and no task ticked for 0m02s", said)
+
+    def test_a_run_that_stalled_after_its_report_still_needs_every_check(self):
+        n = self.s.story()
+        outcome = self.s.run(
+            "--no-pr", "--tick", "3", "--report", "All done.", "--hang",
+            story=self.s.build("fail") + '\ncheck = "1s"\nstall = "2s"',
+        )  # fmt: skip
+        said = self.assert_stays_a_draft(n, outcome, "- build: FAIL", "a check did not pass")
+        self.assertIn("stopped after its report", said)
+
 
 class CountingAgainstStories(unittest.TestCase):
     """Under max_per_repo a story counts only against stories (as a review only against
