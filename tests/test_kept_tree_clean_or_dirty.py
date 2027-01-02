@@ -113,6 +113,17 @@ class AKeptTreeOnTheNextRun(unittest.TestCase):
         self.assertEqual(held, [".gitignore", "notes/plan.md"])
         self.assertEqual(self.saved(tree, ".gitignore"), "bin/\nnotes/\n")
 
+    def test_a_difference_in_line_endings_alone_is_nothing_to_save(self):
+        s, n = self.kept()
+        tree = s.tree(n)
+        git("config", "core.autocrlf", "true", cwd=tree)
+        proposal = tree / "openspec" / "changes" / "add-widget" / "proposal.md"
+        proposal.write_bytes(b"# Add a widget\r\n")
+        self.assertNotEqual(git("status", "--porcelain", cwd=tree), "")
+        self.again(s, n)
+        refs = git("for-each-ref", "refs/worker/dropped/", cwd=tree.parent / ".source")
+        self.assertEqual(refs, "")
+
     def test_changes_git_cannot_save_whole_keep_the_tree_and_the_hand_back_says_why(self):
         s, n = self.kept()
         tree = s.tree(n)

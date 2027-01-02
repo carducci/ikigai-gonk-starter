@@ -2234,6 +2234,8 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
     unsaved += [ln.split("\t")[-1] for ln in staged if ln[8:14] == "160000"]  # a nested repository
     if unsaved:
         stays(f"a commit cannot hold {', '.join(unsaved[:5])}")
+    if not files:  # line endings alone: git has nothing to commit
+        return ""
     commit = done(
         "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost", "commit-tree",
         "-p", "HEAD", "-m", f"Uncommitted changes of {tree.name}", done("write-tree").strip(),
