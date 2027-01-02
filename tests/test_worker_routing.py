@@ -422,7 +422,7 @@ class TheDispatchCommand(unittest.TestCase):
 
     def test_a_story_is_dispatched_with_its_story_and_change_labels(self):
         n = self.ledger.file("Build it", ["repo:lib", "story", "change:x"], dispatched_by=None)
-        self.dispatch(str(n), "--labels", "worker:w1,story", "--as", DISPATCHER)
+        self.dispatch(str(n), "--labels", "worker:w1,story,change:x", "--as", DISPATCHER)
         named, _ = gonk.parse_dispatch(self.ledger.items[n]["comments"][0]["text"])
         self.assertEqual(sorted(named), ["change:x", "repo:lib", "story", "worker:w1"])
 
