@@ -102,16 +102,24 @@ class AKeptTreeOnTheNextRun(unittest.TestCase):
         prompt = (s.rig.record / f"prompt-{n}.md").read_text()
         self.assertNotIn("changes it had not committed", prompt)
 
-    def test_only_what_an_uncommitted_gitignore_line_hides_is_saved_with_the_changes(self):
+    def test_a_changed_gitignore_with_ignored_files_keeps_the_tree_and_names_it(self):
         s, n, tree = self.ignoring()
         (tree / ".gitignore").write_text("bin/\nnotes/\n")
         (tree / "notes").mkdir()
         (tree / "notes" / "plan.md").write_text("only here\n")
+        outcome, _ = self.again(s, n)
+        self.assertIn(str(tree), outcome.summary)
+        self.assertIn(".gitignore", outcome.summary)
+        self.assertEqual((tree / "notes" / "plan.md").read_text(), "only here\n")
+        refs = git("for-each-ref", "refs/worker/dropped/", cwd=tree.parent / ".source")
+        self.assertEqual(refs, "")
+
+    def test_a_changed_gitignore_that_hides_nothing_is_saved_with_the_changes(self):
+        s, n = self.kept()
+        tree = s.tree(n)
+        (tree / ".gitignore").write_text("notes/\n")
         self.again(s, n)
-        ref, source = f"refs/worker/dropped/{tree.name}", tree.parent / ".source"
-        held = git("diff", "--name-only", f"{ref}^", ref, cwd=source).split()
-        self.assertEqual(held, [".gitignore", "notes/plan.md"])
-        self.assertEqual(self.saved(tree, ".gitignore"), "bin/\nnotes/\n")
+        self.assertEqual(self.saved(tree, ".gitignore"), "notes/\n")
 
     def test_a_difference_in_line_endings_alone_is_nothing_to_save(self):
         s, n = self.kept()

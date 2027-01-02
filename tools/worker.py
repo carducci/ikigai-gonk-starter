@@ -2185,13 +2185,8 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
     """Save a kept tree's uncommitted changes, untracked files included, as a commit on its HEAD,
     on a local ref of the clone. It is never pushed: nobody has looked at what is in it. Returns the
     line for the hand-back, "" for a clean tree. Raises StepFailed when git cannot save them whole
-    (a repository inside the tree, a file it cannot read), and the tree must then stay."""
-
-    def done(*argv: str, cwd: Path = tree) -> str:
-        ran = git(*argv, cwd=cwd)
-        if ran.returncode:
-            stays(said(ran) or f"git {argv[0]} exited {ran.returncode}")
-        return ran.stdout
+    (a repository inside the tree, a file it cannot read, a new `.gitignore` that hides files),
+    and the tree must then stay. Names are git's bytes (-z); no `.gitignore` is read or written."""
 
     def stays(why: str) -> None:
         raise StepFailed(
@@ -2199,63 +2194,77 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
             f"changes the worker could not save: {why}"
         )
 
+    def shown(name: bytes) -> str:
+        return name.decode("utf-8", "replace")
+
+    def done(*argv: str, cwd: Path = tree) -> bytes:
+        try:
+            ran = subprocess.run(["git", *argv], cwd=cwd, capture_output=True)
+        except OSError as err:
+            stays(str(err))
+        if ran.returncode:
+            stays(
+                ran.stderr.decode("utf-8", "replace").strip()[-200:]
+                or f"git {argv[0]} exited {ran.returncode}"
+            )
+        return ran.stdout
+
+    def entries(*argv: str) -> list[tuple[bytes, bytes]]:
+        """`status -z`'s (XY, path) pairs; a rename's or copy's old path is dropped."""
+        out, skip = [], False
+        for item in done("status", "--porcelain=v1", "-z", *argv).split(b"\0"):
+            if skip:
+                skip = False
+            elif item:
+                out.append((item[:2], item[3:]))
+                skip = item[:1] in (b"R", b"C")
+        return out
+
     # untracked files too: `remove --force` would lose them. Ignored files are build output and go
     # with the tree, as they do from a clean one.
-    look = ("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
-    add = ("-c", "core.safecrlf=false", "add", "--all")
-    if not done(*look).strip():
+    look = ("--untracked-files=all", "--ignore-submodules=none")
+    changed = entries(*look)
+    if not changed:
         return ""
-    done(*add)
-    # Except what only an uncommitted .gitignore hides: that may be the run's own work. So each
-    # changed .gitignore is put back as committed while everything is added once more.
-    # -z: git quotes a path outside ASCII otherwise. A link is never followed, read or written
-    # through: it is put back as the link it is.
-    rules = (
-        "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=AM", "HEAD", "--",
-    )  # fmt: skip
-    mine: dict[Path, bytes | str] = {}
-    try:
-        for name in done(*rules, ":(glob)**/.gitignore").split("\0"):
-            if not name:
-                continue
-            path = tree / name
-            mine[path] = os.readlink(path) if path.is_symlink() else path.read_bytes()
-            committed = git("show", f"HEAD:{name}", cwd=tree)
-            if path.is_symlink() or committed.returncode:  # a link, or a new file
-                path.unlink()
-            if not committed.returncode:
-                path.write_text(committed.stdout, encoding="utf-8")
-        if mine:
-            done(*add)
-    except OSError as err:
-        stays(str(err))
-    finally:
-        for path, kept in mine.items():
-            path.unlink(missing_ok=True)
-            if isinstance(kept, str):
-                os.symlink(kept, path)
-            else:
-                path.write_bytes(kept)
-    for path in mine:
-        done("add", "--force", "--", path.relative_to(tree).as_posix())
-    staged = done("diff", "--cached", "--raw", "--ignore-submodules=none", "HEAD").splitlines()
-    files = [ln.split("\t")[-1] for ln in staged]
-    unsaved = [ln[3:] for ln in done(*look).splitlines() if ln[1:2] != " "]
-    unsaved += [ln.split("\t")[-1] for ln in staged if ln[8:14] == "160000"]  # a nested repository
+    # A .gitignore the run added or changed may hide the run's own work, which `add --all` skips
+    # and the removal would delete. It is never read or rewritten to find out: the tree stays.
+    hiding = [p for xy, p in changed if p.split(b"/")[-1] == b".gitignore" and b"D" not in xy]
+    if hiding:
+        state = b".gonk/state/"
+        ignored = [p for xy, p in entries("--ignored", *look) if xy == b"!!"]
+        ignored = [p for p in ignored if not p.startswith(state)]
+        if ignored:
+            more = " and more" if len(ignored) > 1 else ""
+            stays(
+                f"{shown(hiding[0])} is new or changed, and git ignores {shown(ignored[0])}{more}"
+            )
+    done("-c", "core.safecrlf=false", "add", "--all")
+    raw = done(
+        "diff", "--cached", "--raw", "-z", "--no-renames", "--ignore-submodules=none", "HEAD"
+    )
+    files, nested = [], []
+    tokens = raw.split(b"\0")
+    for meta, name in zip(tokens[0::2], tokens[1::2]):
+        files.append(name)
+        if meta.split()[1:2] == [b"160000"]:  # a nested repository
+            nested.append(name)
+    unsaved = [p for xy, p in entries(*look) if xy[1:2] != b" "] + nested
     if unsaved:
-        stays(f"a commit cannot hold {', '.join(unsaved[:5])}")
+        stays(f"a commit cannot hold {', '.join(shown(p) for p in unsaved[:5])}")
     if not files:  # line endings alone: git has nothing to commit
         return ""
+    tree_id = done("write-tree").decode().strip()
     commit = done(
         "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost", "commit-tree",
-        "-p", "HEAD", "-m", f"Uncommitted changes of {tree.name}", done("write-tree").strip(),
-    ).strip()  # fmt: skip
+        "-p", "HEAD", "-m", f"Uncommitted changes of {tree.name}", tree_id,
+    ).decode().strip()  # fmt: skip
     ref = unused_dropped_ref(source, tree.name)
     done("update-ref", ref, commit, cwd=source)
+    names = [shown(p) for p in files]
     more = f" and {len(files) - 5} more" if len(files) > 5 else ""
     return (
         f"- An earlier run's kept worktree {tree} had uncommitted changes to {len(files)} file(s) "
-        f"({', '.join(files[:5])}{more}). They are in this loop's clone only, never pushed: commit "
+        f"({', '.join(names[:5])}{more}). They are in this loop's clone only, never pushed: commit "
         f"{commit[:12]} at {ref}."
     )
 
