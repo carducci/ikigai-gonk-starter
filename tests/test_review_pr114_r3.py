@@ -12,8 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
-import worker  # noqa: E402
 from worker_support import git  # noqa: E402
+
+import worker  # noqa: E402
 
 REF = "refs/worker/dropped/item-1"
 
