@@ -2208,24 +2208,34 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
     done(*add)
     # Except what only an uncommitted .gitignore hides: that may be the run's own work. So each
     # changed .gitignore is put back as committed while everything is added once more.
-    rules = ("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AM", "HEAD", "--")
-    mine: dict[Path, bytes] = {}
+    # -z: git quotes a path outside ASCII otherwise. A link is never followed, read or written
+    # through: it is put back as the link it is.
+    rules = (
+        "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=AM", "HEAD", "--",
+    )  # fmt: skip
+    mine: dict[Path, bytes | str] = {}
     try:
-        for name in done(*rules, ":(glob)**/.gitignore").splitlines():
+        for name in done(*rules, ":(glob)**/.gitignore").split("\0"):
+            if not name:
+                continue
             path = tree / name
-            mine[path] = path.read_bytes()
+            mine[path] = os.readlink(path) if path.is_symlink() else path.read_bytes()
             committed = git("show", f"HEAD:{name}", cwd=tree)
-            if committed.returncode:  # a new file
+            if path.is_symlink() or committed.returncode:  # a link, or a new file
                 path.unlink()
-            else:
+            if not committed.returncode:
                 path.write_text(committed.stdout, encoding="utf-8")
         if mine:
             done(*add)
     except OSError as err:
         stays(str(err))
     finally:
-        for path, text in mine.items():
-            path.write_bytes(text)
+        for path, kept in mine.items():
+            path.unlink(missing_ok=True)
+            if isinstance(kept, str):
+                os.symlink(kept, path)
+            else:
+                path.write_bytes(kept)
     for path in mine:
         done("add", "--force", "--", path.relative_to(tree).as_posix())
     staged = done("diff", "--cached", "--raw", "--ignore-submodules=none", "HEAD").splitlines()
