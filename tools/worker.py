@@ -1162,8 +1162,10 @@ class StoryWatch:
         self.pushes = self.refused = 0
         self.state = self.start = self.read()
         self.ref = f"refs/heads/{ws.branch}"
-        # the branch's tip when it was last pushed, or at first
-        self.pushed = self.read(self.ref)[0]
+        # the branch's tip when it was last pushed: origin's, for a branch that is on origin (the
+        # worker may have committed on it since, a merge of its base), else its own at first
+        remote = self.read(f"refs/remotes/origin/{ws.branch}")[0]
+        self.pushed = remote or self.read(self.ref)[0]
         self.moved_at = self.read_at = clock()
 
     def read(self, at: str = "HEAD") -> tuple[str, int | None]:
