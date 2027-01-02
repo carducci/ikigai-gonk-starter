@@ -426,6 +426,14 @@ class TheDispatchCommand(unittest.TestCase):
         named, _ = gonk.parse_dispatch(self.ledger.items[n]["comments"][0]["text"])
         self.assertEqual(sorted(named), ["change:x", "repo:lib", "story", "worker:w1"])
 
+    def test_a_story_dispatched_without_its_labels_is_refused_and_nothing_is_written(self):
+        n = self.ledger.file("Build it", ["repo:lib", "story", "change:x"], dispatched_by=None)
+        code, said = self.dispatch(str(n), "--labels", "worker:w1,agent:claude", "--as", DISPATCHER)
+        self.assertEqual(code, 2)
+        self.assertIn("worker:w1,agent:claude,change:x,story", said)
+        self.assertEqual(self.ledger.items[n]["comments"], [])
+        self.assertCountEqual(self.ledger.items[n]["labels"], ["repo:lib", "story", "change:x"])
+
     def test_a_change_label_swapped_before_the_dispatch_does_not_route_unnamed(self):
         # Review of PR #113. Any ledger writer can unlabel and label an item (real gonk:
         # `delete urn:gk:iki:ledger:<l>:label item=N` with the label as stdin). The pin exists
