@@ -25,7 +25,7 @@ stable also lets the existing pull-request lookup by branch find the draft pull 
 
 ### Checkpoints push, and never force
 Once a minute the worker reads HEAD and the number of ticked boxes in the change's `tasks.md`.
-When either moved, it runs `git push origin HEAD:story/<id>`, never with `--force`: a push that is
+When either moved, it pushes the branch `story/<id>` (not HEAD, which may be detached), never with `--force`: a push that is
 refused (someone else pushed, history was rewritten) is logged and the run goes on, so the worker
 can never destroy work on the branch. The first checkpoint opens one draft pull request against the
 repository's base, unless one is open for the branch already. The agent is told never to mark it

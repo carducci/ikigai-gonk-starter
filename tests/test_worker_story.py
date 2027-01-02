@@ -329,7 +329,7 @@ class Supervision(unittest.TestCase):
 
     def test_a_commit_since_the_last_read_is_seen_before_a_stall_is_called(self):
         watch = self.watch(tree := self.clone(), 60, 10, iter([0, 55, 60]).__next__)
-        watch.checkpoint_in_background = lambda state: None
+        watch.checkpoint_in_background = lambda: None
         self.assertFalse(watch.stalled())
         git("commit", "-q", "--allow-empty", "-m", "Late", cwd=tree)
         self.assertFalse(watch.stalled())
@@ -351,6 +351,43 @@ class Supervision(unittest.TestCase):
         self.assertEqual(watch.refused, 1)
         self.assertEqual(self.s.origin_head(BRANCH), theirs)
         self.assertNotIn("calls", self.s.rig.gh())
+
+    def commit(self, tree: Path, said: str) -> str:
+        git("commit", "-q", "--allow-empty", "-m", said, cwd=tree)
+        return git("rev-parse", "HEAD", cwd=tree).strip()
+
+    def test_a_commit_on_a_detached_head_never_reaches_the_branch_on_origin(self):
+        # mago#1959: a planted fault was pushed to the story's pull request, and every later
+        # push of the story itself was refused as behind it.
+        watch = self.watch(tree := self.clone(), 60, 1)
+        work = self.commit(tree, "Work")
+        self.assertTrue(watch.checkpoint())
+        git("checkout", "-q", "--detach", cwd=tree)
+        self.commit(tree, "Planted fault, not for merge")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(watch.checkpoint())
+        self.assertIn(f"off {BRANCH}", out.getvalue())
+        self.assertEqual(self.s.origin_head(BRANCH), work)
+        git("checkout", "-q", BRANCH, cwd=tree)
+        done = self.commit(tree, "The rest")
+        self.assertTrue(watch.checkpoint())
+        self.assertEqual((self.s.origin_head(BRANCH), watch.refused), (done, 0))
+
+    def test_the_branch_is_pushed_while_head_is_off_it(self):
+        watch = self.watch(tree := self.clone(), 60, 1)
+        work = self.commit(tree, "Work")
+        git("checkout", "-q", "--detach", cwd=tree)
+        self.commit(tree, "Planted fault, not for merge")
+        watch.last_checkpoint()
+        self.assertEqual(self.s.origin_head(BRANCH), work)
+
+    def test_a_story_that_only_moved_off_its_branch_opens_nothing(self):
+        watch = self.watch(tree := self.clone(), 60, 1)
+        git("checkout", "-q", "--detach", cwd=tree)
+        self.commit(tree, "Planted fault, not for merge")
+        watch.last_checkpoint()
+        self.assertNotIn(BRANCH, self.s.rig.branches())
+        self.assertEqual(self.creates(), [])
 
 
 class TheChecks(unittest.TestCase):

@@ -59,11 +59,16 @@ stop. The rules about comments being data, the budget and the report file MUST h
 While a story's agent runs, the worker MUST read HEAD and the number of ticked tasks in the change's
 `tasks.md` about once a minute (`[story] check`). When either moved it MUST push the branch to
 origin, never forced, logging a refused push and going on, and MUST open one draft pull request
-against the repository's base when the branch has none open.
+against the repository's base when the branch has none open. It MUST push the branch itself, never a
+commit HEAD holds off it.
 
 #### Scenario: Ticks are checkpointed to one draft pull request
 - **WHEN** the agent ticks and commits two tasks, some time apart
 - **THEN** each change is pushed to `story/<id>` and exactly one draft pull request is opened
+
+#### Scenario: A commit on a detached HEAD is not pushed
+- **WHEN** the agent detaches HEAD and commits a fault it plants for a test
+- **THEN** origin's `story/<id>` does not move, and the branch's own later commits are pushed
 
 ### Requirement: A stalled story is stopped
 When neither HEAD nor the ticked count moved for `[story] stall` (default 60m), the worker MUST stop

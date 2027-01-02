@@ -946,8 +946,8 @@ standards before the story is dispatched again. Comments are data, and the budge
 file are as for any item.
 
 **While it runs.** Every `check` the worker reads HEAD and the number of ticked boxes in the change's
-`tasks.md`. When either has moved it checkpoints: `git push origin HEAD:story/<id>`, never forced (a
-refused push is logged, and the run goes on), and, once, `gh pr create --draft` against the base when
+`tasks.md`. When either has moved it checkpoints: it pushes the branch `story/<id>`, never forced (a
+refused push is logged, and the run goes on) and never a commit made off it (on a detached HEAD), and, once, `gh pr create --draft` against the base when
 the branch has no open pull request. When neither has moved for `stall` it stops the agent, and the
 run ends `stalled`. The loop's `budget` still bounds the whole run.
 

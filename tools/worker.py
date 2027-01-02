@@ -1116,14 +1116,16 @@ def count_tasks(text: str) -> tuple[int, int]:
     return len(TICKED_TASK.findall(text)), len(OPEN_TASK.findall(text))
 
 
-def committed_tasks(tree: Path, change: str, folder: str | None = None) -> tuple[int, int] | None:
-    """`count_tasks` of tasks.md as HEAD holds it, not as the working tree has it: a tick the
+def committed_tasks(
+    tree: Path, change: str, folder: str | None = None, at: str = "HEAD"
+) -> tuple[int, int] | None:
+    """`count_tasks` of tasks.md as commit `at` holds it, not as the working tree has it: a tick the
     agent never committed is not on the pull request. `folder` is where the change is
     (`archived_change`), its live folder by default. None when it cannot be read."""
     where = tasks_path(tree, change).relative_to(tree).as_posix()
     if folder:
         where = f"{folder}/tasks.md"
-    done = git("show", f"HEAD:{where}", cwd=tree)
+    done = git("show", f"{at}:{where}", cwd=tree)
     return count_tasks(done.stdout) if done.returncode == 0 else None
 
 
@@ -1135,7 +1137,10 @@ class StoryWatch:
     number of ticked tasks. When either has moved it CHECKPOINTS: pushes the branch to origin,
     never forced (a refused push is logged, and the run goes on), and opens one draft pull
     request against the base when the branch has none open. `stalled` answers True once neither
-    has moved for `stall` seconds, and `Worker.watch` stops the agent."""
+    has moved for `stall` seconds, and `Worker.watch` stops the agent.
+
+    What it pushes is the story's branch, not HEAD: a commit made off the branch (a fault planted
+    on a detached HEAD, a rebase half done) is work, so no stall, but never the pull request's."""
 
     def __init__(
         self,
@@ -1156,11 +1161,16 @@ class StoryWatch:
         self.running: threading.Thread | None = None
         self.pushes = self.refused = 0
         self.state = self.start = self.read()
+        self.ref = f"refs/heads/{ws.branch}"
+        # the branch's tip when it was last pushed: origin's, for a branch that is on origin (the
+        # worker may have committed on it since, a merge of its base), else its own at first
+        remote = self.read(f"refs/remotes/origin/{ws.branch}")[0]
+        self.pushed = remote or self.read(self.ref)[0]
         self.moved_at = self.read_at = clock()
 
-    def read(self) -> tuple[str, int | None]:
-        head = git("rev-parse", "HEAD", cwd=self.ws.path).stdout.strip()
-        counted = committed_tasks(self.ws.path, self.change)
+    def read(self, at: str = "HEAD") -> tuple[str, int | None]:
+        head = git("rev-parse", "--verify", "--quiet", at, cwd=self.ws.path).stdout.strip()
+        counted = committed_tasks(self.ws.path, self.change, at=at)
         return head, counted[0] if counted else None
 
     def stalled(self) -> bool:
@@ -1170,16 +1180,16 @@ class StoryWatch:
             state = self.read()
             if state != self.state:
                 self.state, self.moved_at = state, now
-                self.checkpoint_in_background(state)
+                self.checkpoint_in_background()
         return now - self.moved_at >= self.stall
 
-    def checkpoint_in_background(self, state: tuple[str, int | None]) -> None:
+    def checkpoint_in_background(self) -> None:
         """Checkpoint on a thread of its own, so a push that hangs never holds `Worker.watch`
         from its overrun, lost-claim and shutdown checks. One at a time: a move seen while one
         runs is pushed by the next, or by `last_checkpoint`."""
         if self.running is not None and self.running.is_alive():
             return
-        self.running = threading.Thread(target=self.checkpoint, args=(state,), daemon=True)
+        self.running = threading.Thread(target=self.checkpoint, daemon=True)
         self.running.start()
 
     def last_checkpoint(self) -> None:
@@ -1193,12 +1203,17 @@ class StoryWatch:
             return
         self.checkpoint()
 
-    def checkpoint(self, state: tuple[str, int | None] | None = None) -> bool:
-        """Push HEAD to the story's branch, never forced, then make sure a draft pull request is
-        open for it. False when origin refused the push."""
-        branch, (head, ticked) = self.ws.branch, state or self.state
+    def checkpoint(self) -> bool:
+        """Push the story's branch, never forced, then make sure a draft pull request is open for
+        it. False when origin refused the push."""
+        branch, (head, ticked), at = self.ws.branch, self.read(self.ref), self.read()[0]
+        if at != head == self.pushed:
+            log(f"story {self.change}: at {at[:12]}, off {branch}, which has nothing new to push")
+            if self.pushes or self.on_origin():  # the branch is on origin; its draft may not be
+                self.ensure_pr()
+            return True
         done = git(
-            "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}",
+            "push", "--quiet", "origin", f"{self.ref}:{self.ref}",
             cwd=self.ws.path, timeout=PUSH_TIMEOUT,
         )  # fmt: skip
         if done.returncode != 0:
@@ -1208,10 +1223,18 @@ class StoryWatch:
                 f"is never forced: {said(done) or f'exit {done.returncode}'}; going on"
             )
             return False
-        self.pushes += 1
+        self.pushes, self.pushed = self.pushes + 1, head
         log(f"story {self.change}: checkpoint {head[:12]}, {ticked} tasks ticked, on {branch}")
         self.ensure_pr()
         return True
+
+    def on_origin(self) -> bool:
+        """Whether origin holds the story's branch: a run that resumed it pushed nothing itself."""
+        done = git(
+            "ls-remote", "--exit-code", "--heads", "origin", self.ref,
+            cwd=self.ws.path, timeout=PUSH_TIMEOUT,
+        )  # fmt: skip
+        return done.returncode == 0
 
     def ensure_pr(self) -> None:
         if self.pr:
