@@ -2200,11 +2200,14 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
         )
 
     # untracked files too: `remove --force` would lose them
-    look = ("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+    # ignored files too: the tree's own .gitignore may hide work, and `remove --force` deletes it
+    look = (
+        "status", "--porcelain", "--untracked-files=all", "--ignored", "--ignore-submodules=none"
+    )  # fmt: skip
     files = [ln[3:] for ln in done(*look).splitlines()]
     if not files:
         return ""
-    done("-c", "core.safecrlf=false", "add", "--all")
+    done("-c", "core.safecrlf=false", "add", "--all", "--force")
     staged = done("diff", "--cached", "--raw", "--ignore-submodules=none", "HEAD").splitlines()
     unsaved = [ln[3:] for ln in done(*look).splitlines() if ln[1:2] != " "]
     unsaved += [ln.split("\t")[-1] for ln in staged if ln[8:14] == "160000"]  # a nested repository
@@ -2221,6 +2224,25 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
         f"- An earlier run's kept worktree {tree} had uncommitted changes to {len(files)} file(s) "
         f"({', '.join(files[:5])}{more}). They are in this loop's clone only, never pushed: commit "
         f"{commit[:12]} at {ref}."
+    )
+
+
+def keep_rebasing_branch(source: Path, tree: Path) -> str:
+    """A tree stopped in a rebase is detached, and its branch's own commits are under no HEAD.
+    Keep the branch's tip on a local ref of the clone when origin lacks it, as the line says."""
+    name = git("rev-parse", "--git-path", "rebase-merge/head-name", cwd=tree).stdout.strip()
+    path = Path(name) if Path(name).is_absolute() else tree / name
+    if not name or not path.is_file():
+        return ""
+    branch = path.read_text().strip()
+    tip = git("rev-parse", "--verify", "--quiet", branch, cwd=source).stdout.strip()
+    if not tip or not git("rev-list", tip, "--not", "--remotes=origin", cwd=source).stdout.strip():
+        return ""
+    ref = unused_dropped_ref(source, tree.name)
+    git("update-ref", ref, tip, cwd=source)
+    return (
+        f"- An earlier run's kept worktree {tree} stopped in a rebase of {branch}. Its commits "
+        f"origin never got, up to {tip[:12]}, are in this loop's clone only, at {ref}."
     )
 
 
@@ -2253,6 +2275,8 @@ def drop_own_trees(
         if not (tree / ".git").is_file():
             continue
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=tree).stdout.strip()
+        head = git("rev-parse", "HEAD", cwd=tree).stdout.strip()
+        held = bool(git("for-each-ref", "--contains", head, cwd=home / ".source").stdout.strip())
         try:
             if line := keep_uncommitted(home / ".source", tree):
                 dropped.append(line)
@@ -2263,11 +2287,12 @@ def drop_own_trees(
                 raise
             log(str(err))  # another item's tree: it stays, and this item goes on
             continue
-        if branch == "HEAD":  # detached: keep the tree unless a ref already holds its commit
-            head = git("rev-parse", "HEAD", cwd=tree).stdout.strip()
-            if not git("for-each-ref", "--contains", head, cwd=home / ".source").stdout.strip():
+        if branch == "HEAD":  # detached: keep the tree unless a ref already held its commit
+            if not held:
                 log(f"story: {tree} is detached at a commit on no ref; the tree is kept")
                 continue
+            if line := keep_rebasing_branch(home / ".source", tree):
+                dropped.append(line)
         elif not push:
             unpushed = git("rev-list", "HEAD", "--not", "--remotes=origin", cwd=tree)
             commits = unpushed.stdout.split()
