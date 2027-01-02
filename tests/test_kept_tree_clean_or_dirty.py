@@ -61,6 +61,26 @@ class AKeptTreeOnTheNextRun(unittest.TestCase):
         self.assertNotIn("new.txt", pushed, "an uncommitted file reached origin")
         self.assertNotIn("dropped", git("for-each-ref", cwd=s.rig.origin))
 
+    def test_the_next_agent_is_told_where_the_saved_changes_are(self):
+        s, n = self.kept()
+        (s.tree(n) / "new.txt").write_text("never added\n")
+        self.again(s, n)
+        prompt = (s.rig.record / f"prompt-{n}.md").read_text()
+        self.assertIn("git show refs/worker/dropped/item-1", prompt)
+        self.assertIn("new.txt", prompt)
+        self.again(s, n)  # a clean tree this time: nothing to tell
+        prompt = (s.rig.record / f"prompt-{n}.md").read_text()
+        self.assertNotIn("refs/worker/dropped", prompt)
+
+    def test_a_hand_back_says_no_later_run_works_in_the_tree_it_leaves(self):
+        s = StoryRig(self)
+        s.story()
+        outcome = s.run("--no-pr", "--tick", "1", "--findings-at-root", "draft")
+        self.assertNotEqual(outcome.code, 0)
+        note = s.ledger.items[1]["comments"][-1]["text"]
+        self.assertIn("- uncommitted: 1 file(s)", note)
+        self.assertIn("No later run works in this worktree", note)
+
     def test_changes_git_cannot_save_whole_keep_the_tree_and_the_hand_back_says_why(self):
         s, n = self.kept()
         tree = s.tree(n)

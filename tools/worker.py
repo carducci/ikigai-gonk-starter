@@ -2008,6 +2008,7 @@ class Workspace:
     report: Path
     cut: str = ""  # on a PR's own branch: origin's head of it when the worktree was cut
     dropped: list[str] = field(default_factory=list)  # kept trees' unpushed commits, dropped
+    saved: list[str] = field(default_factory=list)  # their uncommitted changes, on local refs
 
 
 def make_workspace(
@@ -2038,6 +2039,7 @@ def make_workspace(
     home.mkdir(parents=True, exist_ok=True)
     source = home / ".source"
     dropped: list[str] = []
+    saved: list[str] = []
     if not (source / ".git").exists():
         must(git("clone", "--no-checkout", "--quiet", repo.remote, str(source)), "git clone")
     else:
@@ -2048,9 +2050,9 @@ def make_workspace(
                 "move it aside, and the next item clones afresh"
             )
         if story is not None:
-            dropped = drop_own_trees(home, number)
+            dropped = drop_own_trees(home, number, saved=saved)
         elif own:
-            dropped = drop_own_trees(home, number, push=False)
+            dropped = drop_own_trees(home, number, push=False, saved=saved)
     must(git("fetch", "--prune", "--quiet", "origin", cwd=source), "git fetch")
     name, k = f"item-{number}", 1
     while (home / name).exists():
@@ -2097,6 +2099,7 @@ def make_workspace(
         report=path / ".gonk" / "state" / "worker-report",
         cut=cut,
         dropped=dropped,
+        saved=saved,
     )
 
 
@@ -2222,13 +2225,18 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
 
 
 def drop_own_trees(
-    home: Path, number: int, push: bool = True, unchanged_since: float | None = None
+    home: Path,
+    number: int,
+    push: bool = True,
+    unchanged_since: float | None = None,
+    saved: list[str] | None = None,
 ) -> list[str]:
     """Remove the worktrees an earlier run of item `number` kept under `home` (`item-<N>` and
     `item-<N>.<k>`), for a story about to start again. The caller holds the clone lock and the
     item's claim, so no agent is in one. A story's HEAD is pushed to its branch first, never
     forced, unless origin's branch already holds it: a push origin refuses loses nothing there.
-    Uncommitted changes are saved on a local ref first (`keep_uncommitted`).
+    Uncommitted changes are saved on a local ref first (`keep_uncommitted`), and their lines are
+    added to `saved` too, for the next agent.
 
     With `push` False (an item continuing its PR's own branch) nothing is pushed: no agent of
     this run made a kept tree's commits, so they never reach the PR. Its commits origin lacks
@@ -2248,6 +2256,8 @@ def drop_own_trees(
         try:
             if line := keep_uncommitted(home / ".source", tree):
                 dropped.append(line)
+                if saved is not None:
+                    saved.append(line)
         except StepFailed as err:
             if unchanged_since is None:
                 raise
@@ -2799,6 +2809,22 @@ def brief_comments(item: dict, routers: list[str] | None = None) -> str:
     return "\n\n" + "\n\n".join(out) + "\n"
 
 
+SAVED_REF = re.compile(r"refs/worker/dropped/\S+(?=\.$)")
+
+
+def saved_work(lines: list[str]) -> str:
+    """What the brief says of the uncommitted changes earlier runs left; "" for none."""
+    if not lines:
+        return ""
+    shows = ", ".join(f"`git show {ref[0]}`" for ln in lines if (ref := SAVED_REF.search(ln)))
+    return (
+        "\n\nAn earlier run of this item stopped with changes it had not committed. They are NOT "
+        f"on your branch, and nobody has built or tested them:\n{chr(10).join(lines)}\n"
+        f"Read them first ({shows}) and take over what is right, in commits of your own. Where a "
+        "note tells you to go on in the earlier run's worktree, use these instead: it is gone.\n"
+    )
+
+
 LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
@@ -2863,6 +2889,7 @@ def brief(
         out = f"{text}\n# {title}\n\n{body}\n{comments}"
     else:
         out = f"{text}\n# {title}\n\n{comments}" if comments else f"{text}\n# {title}\n"
+    out += saved_work(ws.saved)
     # A NUL cannot be in an argv word (execve ends the string there; Popen raises ValueError).
     # Nor can a lone surrogate be encoded as UTF-8 (json.loads turns "\udc00" into one).
     return LONE_SURROGATE.sub("�", out.replace("\x00", "�"))
@@ -3695,6 +3722,15 @@ class Worker:
             )
             passed = False
         lines = [f"Story `{change}` on {ws.branch}:", *(c.line for c in checks), ready, *drafted]
+        left = git(
+            "status", "--porcelain", "--untracked-files=all", cwd=ws.path
+        ).stdout.splitlines()
+        if left and not passed:
+            lines.append(
+                f"- uncommitted: {len(left)} file(s) ({', '.join(ln[3:] for ln in left[:5])}). No "
+                "later run works in this worktree: this loop saves them for its next run of the "
+                "story, and another loop never sees them."
+            )
         for pr in prs:
             draft = ", draft" if pr.number in drafts else ""
             lines.append(f"- {pr.url} ({pr.state.lower()}{draft}): CI {pr.ci}")
