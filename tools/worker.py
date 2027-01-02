@@ -3322,6 +3322,7 @@ class Worker:
             self.wc.story,
         )
         ws.prompt.write_text(text, encoding="utf-8")
+        carried = self.report_lines(ws)  # a report the branch carries is not the agent's
         argv = agent_argv(
             self.wc.command,
             {
@@ -3385,7 +3386,7 @@ class Worker:
             ran = f"`{argv[0]}` exited {code} after {took}"
             cost = cost_line(usage, took)
             return self.finish_story(
-                item, repo, ws, story, gh, beat, ended, ran, where, refused, cost
+                item, repo, ws, story, gh, beat, ended, ran, where, refused, cost, carried
             )
 
         if ended == "lost":
@@ -3586,12 +3587,14 @@ class Worker:
         where: str,
         refused: list[str],
         cost: str = "",
+        carried: list[str] | None = None,
     ) -> Outcome:
         """After a story's agent, however it ended: push a last checkpoint and run the checks.
-        Only when every one passes and the agent ended by itself is the story handed back with
-        evidence, and its pull request is still a draft: the router reviews it and marks it
-        ready after a clean review. Otherwise the item is released with the check lines, so
-        nothing is handed back as done unless the checks pass."""
+        Only when every one passes and the agent ended by itself, or had written its report when
+        a stall stopped it, is the story handed back with evidence, and its pull request is still
+        a draft: the router reviews it and marks it ready after a clean review. Otherwise the item
+        is released with the check lines, so nothing is handed back as done unless the checks
+        pass."""
         number, display, holder = item["number"], item.get("display"), self.cfg.holder
         change, table = story.change, self.wc.story or load_story({}, "defaults")
         if ended == "lost":
@@ -3604,6 +3607,13 @@ class Worker:
             return Outcome(NOT_HANDED_BACK, note)
         if ended == "overrun":
             gonk.fire("worker-budget-overrun", "refusal", self.cfg.repo)
+        stalled = f"no new commit and no task ticked for {spoken(table['stall'])}"
+        # A stall says only that nothing moved. An agent that had reported was done, and waiting
+        # (on its own copy of the build, for one), so the checks judge its work.
+        now = self.report_lines(ws) if ended == "stalled" else []
+        reported = bool(now) and now != (carried or [])
+        if reported:
+            ended = "agent"
         story.last_checkpoint()
         checks = story_checks(ws, change, repo.base, table)
         exited = datetime.now(UTC)
@@ -3662,6 +3672,8 @@ class Worker:
             lines.append("- no pull request: nothing was pushed")
         lines += ws.dropped
         lines += refused_lines(refused)
+        if reported:
+            lines.append(f"- the agent was stopped after its report: {stalled}")
         if report := self.report_lines(ws)[:40]:  # a `Question for Dax:` comes first
             lines += ["", "The agent's report:", *report]
 
@@ -3672,7 +3684,6 @@ class Worker:
             self.ledger.comment(number, note)
             return Outcome(NOT_HANDED_BACK, note.splitlines()[0], prs=prs)
         if not passed:
-            stalled = f"no new commit and no task ticked for {spoken(table['stall'])}"
             why = {
                 "agent": "a check did not pass",
                 "overrun": f"its budget of {spoken(self.wc.budget)} ran out",

@@ -491,6 +491,49 @@ class TheChecks(unittest.TestCase):
         self.assertIn("it stalled: no new commit and no task ticked for 0m02s", said)
         self.assertIn("Left a draft: the agent stalled.", said)
 
+    def test_a_run_that_stalled_after_its_report_is_judged_by_the_checks(self):
+        """mago#1978, 2027-01-02: the work was committed and reported, and the agent was stopped
+        while it waited for its own copy of the build the worker runs next."""
+        n = self.s.story()
+        outcome = self.s.run(
+            "--tick", "3", "--report", "All done.", "--hang",
+            story=self.s.build("pass") + '\ncheck = "1s"\nstall = "2s"',
+        )  # fmt: skip
+        self.assertEqual(outcome.code, worker.HANDED_BACK, outcome.summary)
+        said = self.said(n)
+        self.assertIn("Every check passed", said)
+        self.assertIn("stopped after its report: no new commit and no task ticked for 0m02s", said)
+
+    def test_a_run_that_stalled_after_its_report_still_needs_every_check(self):
+        n = self.s.story()
+        outcome = self.s.run(
+            "--no-pr", "--tick", "3", "--report", "All done.", "--hang",
+            story=self.s.build("fail") + '\ncheck = "1s"\nstall = "2s"',
+        )  # fmt: skip
+        said = self.assert_stays_a_draft(n, outcome, "- build: FAIL", "a check did not pass")
+        self.assertIn("stopped after its report", said)
+
+    def test_a_report_file_the_branch_carries_is_not_this_agents_report(self):
+        """Review of PR 116: a stalled run counts as reported when `.gonk/state/worker-report`
+        has lines, and a file the branch already tracks there has lines before this agent writes
+        anything. This agent wrote no report and stalled: the hand-back says it stalled, and the
+        story goes back without evidence, as a stall always did."""
+        state = self.s.seed / ".gonk" / "state"
+        state.mkdir(parents=True)
+        (state / "worker-report").write_text("An earlier run's report.\n")
+        git("add", "-f", ".gonk/state/worker-report", cwd=self.s.seed)
+        git("commit", "-q", "-m", "A report the branch carries", cwd=self.s.seed)
+        git("push", "-q", str(self.s.rig.origin), "main", cwd=self.s.seed)
+        n = self.s.story()
+        outcome = self.s.run(
+            "--tick", "3", "--hang",
+            story=self.s.build("pass") + '\ncheck = "1s"\nstall = "2s"',
+        )  # fmt: skip
+        said = self.said(n)
+        self.assertNotIn("stopped after its report", said)
+        self.assertEqual(outcome.code, worker.NOT_HANDED_BACK, outcome.summary)
+        self.assertIn("it stalled: no new commit and no task ticked for 0m02s", said)
+
 
 class CountingAgainstStories(unittest.TestCase):
     """Under max_per_repo a story counts only against stories (as a review only against
