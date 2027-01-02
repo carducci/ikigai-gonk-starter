@@ -1837,7 +1837,8 @@ def cmd_dispatch(args, cfg: Config, make_ikigai) -> int:
         answer = ikigai.run(f"sink {cfg.resource('label')} item={args.item}", stdin=label)
         if not answer.ok:
             return show(answer)
-    named = [w for w in labels if not w.startswith("repo:")] + repos
+    pinned = [w for w in item["labels"] if w == "story" or w.startswith("change:")]
+    named = list(dict.fromkeys([w for w in labels if not w.startswith("repo:")] + repos + pinned))
     text = dispatch_text(named, item.get("title"), item.get("body"))
     words = [f"sink {cfg.resource('comment')} item={args.item}"]
     if author:
