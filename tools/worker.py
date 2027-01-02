@@ -3322,6 +3322,7 @@ class Worker:
             self.wc.story,
         )
         ws.prompt.write_text(text, encoding="utf-8")
+        carried = self.report_lines(ws)  # a report the branch carries is not the agent's
         argv = agent_argv(
             self.wc.command,
             {
@@ -3385,7 +3386,7 @@ class Worker:
             ran = f"`{argv[0]}` exited {code} after {took}"
             cost = cost_line(usage, took)
             return self.finish_story(
-                item, repo, ws, story, gh, beat, ended, ran, where, refused, cost
+                item, repo, ws, story, gh, beat, ended, ran, where, refused, cost, carried
             )
 
         if ended == "lost":
@@ -3586,6 +3587,7 @@ class Worker:
         where: str,
         refused: list[str],
         cost: str = "",
+        carried: list[str] | None = None,
     ) -> Outcome:
         """After a story's agent, however it ended: push a last checkpoint and run the checks.
         Only when every one passes and the agent ended by itself, or had written its report when
@@ -3608,7 +3610,8 @@ class Worker:
         stalled = f"no new commit and no task ticked for {spoken(table['stall'])}"
         # A stall says only that nothing moved. An agent that had reported was done, and waiting
         # (on its own copy of the build, for one), so the checks judge its work.
-        reported = ended == "stalled" and bool(self.report_lines(ws))
+        now = self.report_lines(ws) if ended == "stalled" else []
+        reported = bool(now) and now != (carried or [])
         if reported:
             ended = "agent"
         story.last_checkpoint()
