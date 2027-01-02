@@ -2181,6 +2181,27 @@ def keep_diverged(source: Path, tree: Path, branch: str) -> str:
     )
 
 
+def nested_repos(tree: Path, ignored: list[str]) -> list[str]:
+    """The repositories (a `.git` directory or file) inside the tree's ignored entries, as paths
+    relative to the tree: build output, which a commit cannot hold."""
+    found: list[str] = []
+    for entry in ignored:
+        top = tree / entry
+        if not top.is_dir() or top.is_symlink():
+            continue
+        for root, dirs, names in os.walk(top):
+            if ".git" in dirs or ".git" in names:
+                found.append(Path(root).relative_to(tree).as_posix())
+                dirs[:] = []
+    return found
+
+
+def covered(path: str, repos: list[str]) -> bool:
+    """Whether `path` is inside a nested repository, or a directory entry holding one."""
+    p = path.rstrip("/")
+    return any(p == r or p.startswith(r + "/") or r.startswith(p + "/") for r in repos)
+
+
 def keep_uncommitted(source: Path, tree: Path) -> str:
     """Save a kept tree's uncommitted changes, untracked files included, as a commit on its HEAD,
     on a local ref of the clone. It is never pushed: nobody has looked at what is in it. Returns the
@@ -2204,12 +2225,26 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
     look = (
         "status", "--porcelain", "--untracked-files=all", "--ignored", "--ignore-submodules=none"
     )  # fmt: skip
-    files = [ln[3:] for ln in done(*look).splitlines()]
+    # the worker's own report directory is never work; a repository inside ignored build output
+    # (a package installed from git) cannot be saved whole and is not work either
+    state = ".gonk/state"
+
+    def own(path: str) -> bool:
+        return path.rstrip("/") == state or path.startswith(state + "/")
+
+    lines = [ln for ln in done(*look).splitlines() if not own(ln[3:])]
+    skipped = nested_repos(tree, [ln[3:] for ln in lines if ln.startswith("!!")])
+    files = [ln[3:] for ln in lines if not covered(ln[3:], skipped)]
     if not files:
         return ""
-    done("-c", "core.safecrlf=false", "add", "--all", "--force")
+    keep = [f":(exclude){d}" for d in (*skipped, state)]
+    done("-c", "core.safecrlf=false", "add", "--all", "--force", "--", ".", *keep)
     staged = done("diff", "--cached", "--raw", "--ignore-submodules=none", "HEAD").splitlines()
-    unsaved = [ln[3:] for ln in done(*look).splitlines() if ln[1:2] != " "]
+    unsaved = [
+        ln[3:]
+        for ln in done(*look).splitlines()
+        if ln[1:2] != " " and not own(ln[3:]) and not covered(ln[3:], skipped)
+    ]
     unsaved += [ln.split("\t")[-1] for ln in staged if ln[8:14] == "160000"]  # a nested repository
     if unsaved:
         stays(f"a commit cannot hold {', '.join(unsaved[:5])}")
@@ -2230,9 +2265,14 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
 def keep_rebasing_branch(source: Path, tree: Path) -> str:
     """A tree stopped in a rebase is detached, and its branch's own commits are under no HEAD.
     Keep the branch's tip on a local ref of the clone when origin lacks it, as the line says."""
-    name = git("rev-parse", "--git-path", "rebase-merge/head-name", cwd=tree).stdout.strip()
-    path = Path(name) if Path(name).is_absolute() else tree / name
-    if not name or not path.is_file():
+    path = None
+    for state in ("rebase-merge", "rebase-apply"):  # the merge backend, and the apply backend
+        name = git("rev-parse", "--git-path", f"{state}/head-name", cwd=tree).stdout.strip()
+        found = Path(name) if Path(name).is_absolute() else tree / name
+        if name and found.is_file():
+            path = found
+            break
+    if path is None:
         return ""
     branch = path.read_text().strip()
     tip = git("rev-parse", "--verify", "--quiet", branch, cwd=source).stdout.strip()
