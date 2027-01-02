@@ -2244,7 +2244,7 @@ def keep_uncommitted(source: Path, tree: Path) -> str:
     )
     files, nested = [], []
     tokens = raw.split(b"\0")
-    for meta, name in zip(tokens[0::2], tokens[1::2]):
+    for meta, name in zip(tokens[0::2], tokens[1::2], strict=False):
         files.append(name)
         if meta.split()[1:2] == [b"160000"]:  # a nested repository
             nested.append(name)
