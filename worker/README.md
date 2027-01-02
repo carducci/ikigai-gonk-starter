@@ -582,8 +582,8 @@ which the dispatcher writes with
 
     python3 tools/gonk.py dispatch 12 --labels worker:<name>,agent:<agent> [--as <principal>]
 
-It adds the labels the item lacks, reads the item, and posts the dispatch, naming those labels
-and the item's one `repo:` label. Over QUIC, gonk names the dispatching machine as the author
+It adds the labels the item lacks, reads the item, and posts the dispatch, naming those labels,
+the item's one `repo:` label and, when `--labels` names `story` (and then each `change:` label the item carries), the item's own `story` and `change:` labels. Over QUIC, gonk names the dispatching machine as the author
 (`--as` may name only that machine). Over the owner's socket nothing names anyone, so `--as`
 is required there: the principal the dispatch is from, as the workers' `routers` list it.
 

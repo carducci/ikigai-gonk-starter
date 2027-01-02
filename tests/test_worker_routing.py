@@ -420,6 +420,45 @@ class TheDispatchCommand(unittest.TestCase):
         )
         self.assertIsNone(worker.dispatch_problem(item, [DISPATCHER], ["worker:w1", "agent:codex"]))
 
+    def test_a_story_is_dispatched_with_its_story_and_change_labels(self):
+        n = self.ledger.file("Build it", ["repo:lib", "story", "change:x"], dispatched_by=None)
+        self.dispatch(str(n), "--labels", "worker:w1,story,change:x", "--as", DISPATCHER)
+        named, _ = gonk.parse_dispatch(self.ledger.items[n]["comments"][0]["text"])
+        self.assertEqual(sorted(named), ["change:x", "repo:lib", "story", "worker:w1"])
+
+    def test_a_change_label_swapped_before_the_dispatch_does_not_route_unnamed(self):
+        # Review of PR #113. Any ledger writer can unlabel and label an item (real gonk:
+        # `delete urn:gk:iki:ledger:<l>:label item=N` with the label as stdin). The pin exists
+        # so that "a swapped `change:` label routes nothing"; a dispatch whose --labels name no
+        # change (worker/README.md's story command) must not pin the one a writer put there.
+        n = self.ledger.file("Build it", ["repo:lib", "story", "change:x"], dispatched_by=None)
+        self.ledger.items[n]["labels"] = ["change:evil", "repo:lib", "story"]
+        code, said = self.dispatch(str(n), "--labels", "worker:w1,agent:claude", "--as", DISPATCHER)
+        item = self.ledger.items[n]
+        routed = code == 0 and (
+            worker.dispatch_problem(item, [DISPATCHER], ["worker:w1", "story"]) is None
+        )
+        self.assertFalse(
+            routed, f"a story of change:evil, a change the router never named, was routed: {said}"
+        )
+
+    def test_a_change_label_swapped_before_a_story_dispatch_does_not_route_unnamed(self):
+        # Review 2 of PR #113. The same swap, dispatched with worker/README.md's own story
+        # command (`--labels worker:<name>,agent:claude,story`), which names no change: the
+        # dispatch must not pin `change:evil`, a change the router never named.
+        n = self.ledger.file("Build it", ["repo:lib", "story", "change:x"], dispatched_by=None)
+        self.ledger.items[n]["labels"] = ["change:evil", "repo:lib", "story"]
+        code, said = self.dispatch(
+            str(n), "--labels", "worker:w1,agent:claude,story", "--as", DISPATCHER
+        )
+        item = self.ledger.items[n]
+        routed = code == 0 and (
+            worker.dispatch_problem(item, [DISPATCHER], ["worker:w1", "story"]) is None
+        )
+        self.assertFalse(
+            routed, f"a story of change:evil, a change the router never named, was routed: {said}"
+        )
+
     def test_over_the_socket_it_needs_a_principal_to_be_from(self):
         n = self.ledger.file("Fix it", ["repo:lib"], dispatched_by=None)
         code, said = self.dispatch(str(n), "--labels", "worker:w1")
