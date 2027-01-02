@@ -931,6 +931,12 @@ The item's own kept worktrees (`item-<N>`, `item-<N>.<k>`) are removed first, af
 HEAD that is never forced (`git worktree add` refuses a branch checked out in another worktree).
 Because the branch keeps its name, the pull request a run opened is found again by the next.
 
+A kept worktree with uncommitted changes, untracked files included, is removed too. They are saved
+first as a commit on a local ref of this loop's clone, `refs/worker/dropped/item-<N>`, and the next
+agent's brief says how to read it. That ref is never pushed, so another loop never sees it. Only when
+git cannot save the changes whole (a repository inside the worktree, a file it cannot read) does the
+worktree stay, and the story is handed back saying why.
+
 **The brief.** A story preamble in place of the usual one. Its first line is
 `/openspec-apply-change <id>`, the repository's own OpenSpec apply skill
 (`.claude/skills/openspec-apply-change/SKILL.md`, written by `openspec init --tools claude`), so the
