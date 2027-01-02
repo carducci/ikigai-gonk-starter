@@ -2178,6 +2178,49 @@ def keep_diverged(source: Path, tree: Path, branch: str) -> str:
     )
 
 
+def keep_uncommitted(source: Path, tree: Path) -> str:
+    """Save a kept tree's uncommitted changes, untracked files included, as a commit on its HEAD,
+    on a local ref of the clone. It is never pushed: nobody has looked at what is in it. Returns the
+    line for the hand-back, "" for a clean tree. Raises StepFailed when git cannot save them whole
+    (a repository inside the tree, a file it cannot read), and the tree must then stay."""
+
+    def done(*argv: str, cwd: Path = tree) -> str:
+        ran = git(*argv, cwd=cwd)
+        if ran.returncode:
+            stays(said(ran) or f"git {argv[0]} exited {ran.returncode}")
+        return ran.stdout
+
+    def stays(why: str) -> None:
+        raise StepFailed(
+            f"the kept worktree {tree} is kept, nothing pushed or removed: it has uncommitted "
+            f"changes the worker could not save: {why}"
+        )
+
+    # untracked files too: `remove --force` would lose them
+    look = ("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+    files = [ln[3:] for ln in done(*look).splitlines()]
+    if not files:
+        return ""
+    done("-c", "core.safecrlf=false", "add", "--all")
+    staged = done("diff", "--cached", "--raw", "--ignore-submodules=none", "HEAD").splitlines()
+    unsaved = [ln[3:] for ln in done(*look).splitlines() if ln[1:2] != " "]
+    unsaved += [ln.split("\t")[-1] for ln in staged if ln[8:14] == "160000"]  # a nested repository
+    if unsaved:
+        stays(f"a commit cannot hold {', '.join(unsaved[:5])}")
+    commit = done(
+        "-c", "user.name=gonk worker", "-c", "user.email=worker@localhost", "commit-tree",
+        "-p", "HEAD", "-m", f"Uncommitted changes of {tree.name}", done("write-tree").strip(),
+    ).strip()  # fmt: skip
+    ref = unused_dropped_ref(source, tree.name)
+    done("update-ref", ref, commit, cwd=source)
+    more = f" and {len(files) - 5} more" if len(files) > 5 else ""
+    return (
+        f"- An earlier run's kept worktree {tree} had uncommitted changes to {len(files)} file(s) "
+        f"({', '.join(files[:5])}{more}). They are in this loop's clone only, never pushed: commit "
+        f"{commit[:12]} at {ref}."
+    )
+
+
 def drop_own_trees(
     home: Path, number: int, push: bool = True, unchanged_since: float | None = None
 ) -> list[str]:
@@ -2185,6 +2228,7 @@ def drop_own_trees(
     `item-<N>.<k>`), for a story about to start again. The caller holds the clone lock and the
     item's claim, so no agent is in one. A story's HEAD is pushed to its branch first, never
     forced, unless origin's branch already holds it: a push origin refuses loses nothing there.
+    Uncommitted changes are saved on a local ref first (`keep_uncommitted`).
 
     With `push` False (an item continuing its PR's own branch) nothing is pushed: no agent of
     this run made a kept tree's commits, so they never reach the PR. Its commits origin lacks
@@ -2201,12 +2245,14 @@ def drop_own_trees(
         if not (tree / ".git").is_file():
             continue
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=tree).stdout.strip()
-        # untracked files too: `remove --force` would lose them
-        status = git("status", "--porcelain", "--untracked-files=all", cwd=tree)
-        if unchanged_since is None and (status.returncode or status.stdout.strip()):
-            why = said(status) if status.returncode else "it has uncommitted changes"
-            kept = f"the kept worktree {tree} (branch {branch}) is kept, nothing pushed or removed"
-            raise StepFailed(f"{kept}: {why}")
+        try:
+            if line := keep_uncommitted(home / ".source", tree):
+                dropped.append(line)
+        except StepFailed as err:
+            if unchanged_since is None:
+                raise
+            log(str(err))  # another item's tree: it stays, and this item goes on
+            continue
         if branch == "HEAD":  # detached: keep the tree unless a ref already holds its commit
             head = git("rev-parse", "HEAD", cwd=tree).stdout.strip()
             if not git("for-each-ref", "--contains", head, cwd=home / ".source").stdout.strip():

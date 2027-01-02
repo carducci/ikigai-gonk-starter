@@ -1,8 +1,9 @@
 """A story's kept worktree on the next run of the story (carducci#2045, mago#1769 and mago#1772,
 2026-12-18/19). A clean tree whose HEAD origin's branch already holds is removed by the worker,
-as the agent account, and the story starts again. A tree with uncommitted changes is kept,
-nothing is pushed, and the hand-back names the tree and why, instead of `git worktree add`
-failing with "already used by worktree"."""
+as the agent account, and the story starts again. So is a tree with uncommitted changes, once they
+are a commit on a local ref of the clone, never pushed (mago#1978, 2027-01-02: kept, it stopped
+every later run, and only Michael could remove it). Only a tree whose changes git cannot save whole
+is kept, and the hand-back names it and why."""
 
 from __future__ import annotations
 
@@ -37,18 +38,41 @@ class AKeptTreeOnTheNextRun(unittest.TestCase):
         self.assertNotIn("git worktree add", outcome.summary, outcome.summary)
         self.assertIn(f"removed the kept worktree {tree}", said)
 
-    def test_a_tree_with_uncommitted_changes_is_kept_and_the_hand_back_says_why(self):
+    def saved(self, tree, path: str) -> str:
+        """`path` as the clone keeps it for the kept worktree `tree`."""
+        ref = f"refs/worker/dropped/{tree.name}"
+        return git("show", f"{ref}:{path}", cwd=tree.parent / ".source")
+
+    def test_uncommitted_changes_are_saved_on_a_local_ref_and_the_story_starts_again(self):
         s, n = self.kept()
         tree = s.tree(n)
-        before = s.origin_head(BRANCH)
-        proposal = tree / "openspec" / "changes" / "add-widget" / "proposal.md"
-        proposal.write_text("# Add a widget, half edited\n")
+        before = git("rev-parse", "HEAD", cwd=tree).strip()
+        proposal = "openspec/changes/add-widget/proposal.md"
+        (tree / proposal).write_text("# Add a widget, half edited\n")
+        (tree / "new.txt").write_text("never added\n")
+        outcome, said = self.again(s, n)
+        self.assertIn(f"removed the kept worktree {tree}", said, outcome.summary)
+        self.assertEqual(self.saved(tree, proposal), "# Add a widget, half edited\n")
+        self.assertEqual(self.saved(tree, "new.txt"), "never added\n")
+        source = tree.parent / ".source"
+        parent = git("rev-parse", "refs/worker/dropped/item-1^", cwd=source).strip()
+        self.assertEqual(parent, before)
+        pushed = git("ls-tree", "-r", "--name-only", BRANCH, cwd=s.rig.origin)
+        self.assertNotIn("new.txt", pushed, "an uncommitted file reached origin")
+        self.assertNotIn("dropped", git("for-each-ref", cwd=s.rig.origin))
+
+    def test_changes_git_cannot_save_whole_keep_the_tree_and_the_hand_back_says_why(self):
+        s, n = self.kept()
+        tree = s.tree(n)
+        inner = tree / "inner"  # a repository of its own: a commit would hold only its name
+        git("init", "-q", str(inner), cwd=tree)
+        (inner / "work.txt").write_text("only here\n")
+        git("add", "work.txt", cwd=inner)
+        git("commit", "-q", "-m", "Inner", cwd=inner)
         outcome, _ = self.again(s, n)
         self.assertIn(str(tree), outcome.summary)
-        self.assertIn("uncommitted changes", outcome.summary)
-        self.assertNotIn("already used by worktree", outcome.summary)
-        self.assertEqual(proposal.read_text(), "# Add a widget, half edited\n")
-        self.assertEqual(s.origin_head(BRANCH), before, "something was pushed")
+        self.assertIn("inner", outcome.summary)
+        self.assertEqual((inner / "work.txt").read_text(), "only here\n")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,15 @@ class Sweep(unittest.TestCase):
         )
         self.assertTrue(any("item 5" in ln for ln in lines))
 
+    def test_an_old_trees_uncommitted_changes_are_kept_on_a_ref(self):
+        old = self.tree(5, 48)
+        (old / "draft.txt").write_text("not committed\n")
+        os.utime(old, (time.time() - 48 * 3600,) * 2)
+        worker.sweep_stale_trees(self.home, 9, held=set())
+        self.assertFalse(old.exists())
+        kept = git("show", "refs/worker/dropped/item-5:draft.txt", cwd=self.source).stdout
+        self.assertEqual(kept, "not committed\n")
+
     def test_a_held_tree_a_young_tree_and_the_current_item_stay(self):
         held, young, mine = self.tree(6, 48), self.tree(7, 1), self.tree(9, 48)
         worker.sweep_stale_trees(self.home, 9, held={6})
